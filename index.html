@@ -335,6 +335,8 @@
 
     // Group all readings into category panels and start on Vital signs.
     function showHistory() {
+      // Place the latest dated observation first in each measurement card.
+      historyRows.sort((a, b) => b.stamp - a.stamp);
       const grouped = new Map();
       for (const item of historyRows) {
         const test = classify(item.row);
@@ -409,14 +411,16 @@
         const ref = row.subject?.reference;
         if (!ref || !("/" + ref.split("/_history/")[0]).endsWith("/Patient/" + id)) continue;
 
-        const date = row.effectiveDateTime || row.effectivePeriod?.start || row.effectiveInstant || row.issued;
-        const time = Date.parse(date);
-        const stamp = Number.isFinite(time) ? time : -Infinity;
-        historyRows.push({ row, date, stamp });
-
+        addReading(row);
       }
-      // Sort by the recorded date and leave undated rows at the end.
-      historyRows.sort((a, b) => b.stamp - a.stamp);
+    }
+
+    // Read observation dates from either source so both views use the same history order.
+    function addReading(row) {
+      const date = row.effectiveDateTime || row.effectivePeriod?.start || row.effectiveInstant || row.issued;
+      const time = Date.parse(date);
+      const stamp = Number.isFinite(time) ? time : -Infinity;
+      historyRows.push({ row, date, stamp });
 
     }
 
@@ -424,6 +428,16 @@
     function unit(quantity) {
       const label = quantity?.unit || quantity?.code || "";
       return label === "mm[Hg]" ? "mmHg" : label;
+    }
+
+    // Display Patient demographics from the live record or the decrypted snapshot.
+    function showIdentity(patient) {
+      document.getElementById("name").textContent = formatName(patient);
+      document.getElementById("gender").textContent = patient.gender || missing;
+      document.getElementById("birth").textContent = formatDate(patient.birthDate) || missing;
+      document.getElementById("age").textContent = formatAge(patient.birthDate);
+      statusLine.hidden = true;
+      document.getElementById("record").hidden = false;
     }
 
     // Resume SMART sign-in and request Patient first. Show name, gender, birthDate
@@ -438,12 +452,7 @@
         if (!client.patient.id) throw new Error("Missing patient");
         const patient = await client.patient.read();
         currentPatient = patient;
-        document.getElementById("name").textContent = formatName(patient);
-        document.getElementById("gender").textContent = patient.gender || missing;
-        document.getElementById("birth").textContent = formatDate(patient.birthDate) || missing;
-        document.getElementById("age").textContent = formatAge(patient.birthDate);
-        statusLine.hidden = true;
-        document.getElementById("record").hidden = false;
+        showIdentity(patient);
       } catch {
         statusLine.textContent = returning || client || !window.FHIR
           ? "We couldn’t open your record. Please try signing in again."
@@ -496,17 +505,25 @@
         if (row.component?.length) result.component = row.component.map(sharedFields);
         observations.push(result);
       }
-      const section = { title: "All results", code: concept("30954-2", "Results") };
-      if (observations.length) {
-        section.entry = [];
-        for (const obs of observations) section.entry.push({ reference: "urn:uuid:" + obs.id });
-      } else {
-        section.emptyReason = { coding: [{ system: "http://terminology.hl7.org/CodeSystem/list-empty-reason", code: "unavailable" }] };
+      // Use the same category rules for the document sections and the visible tabs.
+      const grouped = [[], [], [], []];
+      for (const obs of observations) {
+        grouped[classify(obs).section].push({ reference: "urn:uuid:" + obs.id });
       }
+      const summarySections = [];
+      for (const [index, title] of sections.entries()) {
+        if (!grouped[index].length) continue;
+        const code = index === 0 ? concept("8716-3", "Vital signs") :
+          index === 2 ? concept("30954-2", "Results") : { text: title };
+        summarySections.push({ title, code, entry: grouped[index] });
+      }
+      if (!summarySections.length) summarySections.push({ title: "Results",
+        emptyReason: { coding: [{ system: "http://terminology.hl7.org/CodeSystem/list-empty-reason", code: "unavailable" }] }
+      });
       const composition = {
         resourceType: "Composition", id: crypto.randomUUID(), status: "final",
         type: concept("60591-5", "Patient summary Document"), subject,
-        date: now, author: [subject], title: "My health record", section: [section]
+        date: now, author: [subject], title: "My health record", section: summarySections
       };
       const entry = [];
       for (const resource of [composition, patient, ...observations]) {
@@ -562,7 +579,7 @@
         });
         if (!upload.ok) throw new Error("Upload failed");
         const payload = { url, key: base64url(key), label: "Sandbox patient summary" };
-        const link = "https://viewer.tcpdev.org/shlink.html#shlink:/" +
+        const link = new URL("index.html?shared=1", location.href).href + "#shlink:/" +
           base64url(new TextEncoder().encode(JSON.stringify(payload)));
         const qr = qrcode(0, "M");
         qr.addData(link);
@@ -584,7 +601,77 @@
     const historyRows = [];
     document.getElementById("create").onclick = createLink;
 
-    loadRecord();
+    // Decode the URL-safe bytes in the link and encrypted file without sending the key.
+    function decodeBytes(text) {
+      const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+
+    // Authenticate the file with the link key before reading any patient or result fields.
+    async function unlockFile(file, secret) {
+      const [header, wrapped, iv, body, tag, extra] = file.split(".");
+      const decoder = new TextDecoder();
+      const info = JSON.parse(decoder.decode(decodeBytes(header)));
+      if (wrapped !== "" || extra !== undefined || info.alg !== "dir" || info.enc !== "A256GCM" ||
+          info.cty !== "application/fhir+json" || tag.length !== 22 || secret.length !== 43) {
+        throw new Error("Unsupported file");
+      }
+      const key = await crypto.subtle.importKey("raw", decodeBytes(secret), "AES-GCM", false, ["decrypt"]);
+      const encrypted = decodeBytes(body);
+      const data = new Uint8Array(encrypted.length + 16);
+      data.set(encrypted);
+      data.set(decodeBytes(tag), encrypted.length);
+      const clear = await crypto.subtle.decrypt({
+        name: "AES-GCM", iv: decodeBytes(iv), additionalData: new TextEncoder().encode(header)
+      }, key, data);
+      return JSON.parse(decoder.decode(clear));
+    }
+
+    // Request only the demo manifest. Show its snapshot in the portal tabs without
+    // starting OAuth, accessing a signed-in record or offering to share it again.
+    async function viewSharedRecord() {
+      document.title = "Shared health summary";
+      document.querySelector("h1").textContent = document.title;
+      statusLine.textContent = "Opening encrypted summary…";
+      try {
+        const payload = JSON.parse(new TextDecoder().decode(decodeBytes(location.hash.slice("#shlink:/".length))));
+        if (!/^https:\/\/api\.vaxx\.link\/api\/shl\/[A-Za-z0-9_-]{43}$/.test(payload.url)) {
+          throw new Error("Unknown manifest");
+        }
+        const response = await fetch(payload.url, {
+          method: "POST", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ recipient: "Sandbox summary viewer", embeddedLengthMax: 50000000 })
+        });
+        if (!response.ok) throw new Error("Unavailable summary");
+        const manifest = await response.json();
+        const bundle = await unlockFile(manifest.files[0].embedded, payload.key);
+        const patientEntry = bundle.entry[1];
+        if (bundle.type !== "document" || patientEntry.resource.resourceType !== "Patient" ||
+            !patientEntry.fullUrl) throw new Error("Invalid summary");
+        for (const { resource } of bundle.entry) {
+          if (resource.resourceType === "Observation" && resource.subject?.reference === patientEntry.fullUrl &&
+              resource.status !== "entered-in-error") addReading(resource);
+        }
+        showHistory();
+        message.textContent = historyRows.length ? "Shared on " + formatDate(bundle.timestamp) :
+          "No observations were shared.";
+        showIdentity(patientEntry.resource);
+      } catch {
+        document.getElementById("record").hidden = true;
+        statusLine.hidden = false;
+        statusLine.textContent = "We couldn’t open this summary. Scan the full code again or ask for a new link.";
+      }
+    }
+
+    if (new URLSearchParams(location.search).has("shared") || location.hash.startsWith("#shlink:/")) {
+      viewSharedRecord();
+    } else {
+      loadRecord();
+    }
+
   </script>
 </body>
 </html>
