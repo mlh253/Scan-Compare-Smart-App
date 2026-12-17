@@ -21,7 +21,7 @@ function obs(id, test, value, date = day, unit = "mg/dL") {
 
 function fixture(second) {
   const a = obs("a","18262-6",81.34567);
-  if (second) return [a,obs("b","18262-6",55,"2024-01-03"),
+  if (second) return [a,...(mode === "trend" ? [obs("old","18262-6",427.12,"2020-02-01")] : []),obs("b","18262-6",55,"2024-01-03"),
     obs("c","18262-6",0,"2024-02-05"), obs("d","18262-6",333.49,day,"mmol/L"),
     obs("e","13457-7",876.54),obs("f","2085-9",48),obs("g","2085-9",null,"2024-02-05"),
     obs("h","2085-9",51,"2024-01-03"),
@@ -83,9 +83,103 @@ async function open(browser, recipient = false, width = 1320) {
     if (mode === "error") return route.fulfill({status:403});
     const rows = mode === "empty" ? [] : mode === "invalid" ? [{...obs("none","a"),status:"cancelled"}] : fixture(second);
     return route.fulfill({json:{resourceType:"Bundle",type:"searchset",entry:rows.map(resource=>({resource})),
-      link:second || mode!=="normal" ? [] : [{relation:"next",url:root+"fhir/Observation?page=2"}]}});
+      link:second || !["normal","trend"].includes(mode) ? [] : [{relation:"next",url:root+"fhir/Observation?page=2"}]}});
   });
   return p;
+}
+
+// Follow a trend across filters, two selection views and a new recipient browser.
+async function checkTrends(browser) {
+  mode = "trend";
+  person = "trend-patient";
+  const p = await open(browser);
+  const click = name => p.getByRole("button",{name,exact:true}).first().click();
+  const bulk = (section,action) => p.locator('.bulk[role="group"]').and(
+    p.getByRole("group",{name:section,exact:true})).getByRole("button",{name:action}).click();
+  const counts = () => p.evaluate(()=>[chosen.size,included.size]);
+  await p.goto(root);
+  await p.waitForSelector(".graph");
+  assert.equal(await p.locator(".dot").count(),5);
+  assert.equal(await p.locator("thead th").count(),5);
+  assert(await p.evaluate(()=>document.querySelector("#test-picker").getBoundingClientRect().bottom <
+    document.querySelector(".graph").getBoundingClientRect().top));
+  await click("Choose dates (3)");
+  await p.locator("dialog input").first().uncheck();
+  await click("Apply dates");
+  await click("Ask about this trend");
+  const context = await p.innerText("dialog");
+  assert(context.includes("55 mg/dL") && context.includes("0 mg/dL"));
+  assert(!context.includes("81.34567") && !context.includes("427.12"));
+  await p.fill("#draft","Explain these changes");
+  await click("Save question");
+  await click("Choose dates (2)");
+  await p.locator("dialog input").first().check();
+  await click("Apply dates");
+  await p.selectOption("#test-picker",{index:0});
+  await p.locator("#nav button").nth(1).click();
+  assert(!(await p.innerText("#screen")).includes("81.34567"));
+  await click("View trend");
+  assert.equal(await p.locator(".selected .reading").count(),2);
+  await click("Visit summary");
+  assert.deepEqual(await counts(),[0,0]);
+  await bulk("Whole summary","Select all");
+  const all = await counts();
+  assert.equal(all[0],await p.evaluate(()=>historyRows.length));
+  assert.equal(all[1],1);
+  await click("Preview provider view →");
+  assert(await p.evaluate(()=>[...document.querySelectorAll("#report table")].every(t => t.rows[0].cells.length <= 4)));
+  assert.equal(await p.locator('#report .graph[aria-label^="LDL (direct) · mg/dL"] .dot').count(),5);
+  await click("← Edit selection");
+  await bulk("All results","Clear all");
+  assert.deepEqual(await counts(),[0,1]);
+  await bulk("All results","Select all");
+  await bulk("Vital signs","Clear all");
+  assert.deepEqual(await counts(),[all[0]-4,1]);
+  await bulk("Patient questions","Clear all");
+  assert.deepEqual(await counts(),[all[0]-4,0]);
+  await click("By date");
+  assert.deepEqual(await counts(),[all[0]-4,0]);
+  const newest = await p.locator("legend").first().innerText();
+  assert.equal(newest,"May 5, 2024");
+  await bulk(newest,"Clear all");
+  const remaining = await counts();
+  assert(remaining[0] > 0 && remaining[0] < all[0]-4);
+  await click("By test");
+  assert.deepEqual(await counts(),remaining);
+  await bulk("Whole summary","Clear all");
+  assert.deepEqual(await counts(),[0,0]);
+  await bulk("Patient questions","Select all");
+  await click("Share words only");
+  await click("Preview provider view →");
+  assert.equal(await p.locator("#report .graph").count(),0);
+  assert.equal(await p.evaluate(()=>reviewed.entry.length),2);
+  assert(!(await p.innerText("#report")).includes("LDL"));
+  await click("← Edit selection");
+  await click("Include linked readings");
+  await click("Preview provider view →");
+  assert.deepEqual(await counts(),[2,1]);
+  assert.equal(await p.locator("#report .dot").count(),2);
+  assert.equal(await p.locator("#report .reading").count(),2);
+  assert.equal(await p.locator("#report .dot[role=button]").count(),0);
+  const serialized = await p.evaluate(()=>JSON.stringify(reviewed));
+  assert(!serialized.includes("427.12") && !serialized.includes("81.34567"));
+  await p.check("#confirm");
+  await click("Create QR code");
+  await p.waitForSelector("#viewer");
+  const recipient = await open(browser,true,390);
+  await recipient.goto(await p.getAttribute("#viewer","href"));
+  await recipient.waitForSelector("#report .graph");
+  assert.equal(await recipient.innerText("#report"),await p.innerText("#report"));
+  assert.equal(await recipient.locator(".dot").count(),2);
+  assert.equal(await recipient.locator("#report button").count(),0);
+  await click("← Edit selection");
+  await p.locator("#nav button").nth(1).click();
+  await click("Edit");
+  await p.getByLabel("Attach selected trend").uncheck();
+  await click("Save question");
+  assert.equal(await p.locator("#screen").getByText("General question").count(),1);
+  await p.close();
+  await recipient.close();
 }
 
 // Exercise the buttons, chart, exact links, selection, PDF and recipient without login.
@@ -106,7 +200,7 @@ async function open(browser, recipient = false, width = 1320) {
     assert.equal(await p.locator(".selected").getByText(/Reading 2/).count(),1);
     await p.locator("tbody tr").filter({hasText:"HDL"}).locator("th button").first().click();
     assert.equal(await p.locator(".graph line").count(),0);
-    await p.locator("tbody tr").filter({hasText:"81.35"}).locator("th button").click();
+    await p.locator("tbody tr").filter({hasText:"81.34567"}).locator("th button").click();
     await p.locator(".dot").nth(2).press("Enter");
     await p.waitForSelector("dialog[open]");
     await p.fill("#draft","Discuss <direct> at visit & confirm");
@@ -152,6 +246,7 @@ async function open(browser, recipient = false, width = 1320) {
         assert(!text.includes(excluded),"Excluded field present");
       assert(text.includes("Discuss"));
     };
+    assert.equal(await p.locator("#report .graph").count(),0);
     const serialized = await p.evaluate(()=>JSON.stringify(reviewed));
     verify(serialized);
     assert(serialized.includes("81.34567"));
@@ -253,6 +348,7 @@ async function open(browser, recipient = false, width = 1320) {
       assert((await p.innerText("#screen")).includes(expected));
       assert((await p.innerText("#identity")).includes(person));
     }
+    await checkTrends(browser);
     assert.deepEqual(errors,[]);
     console.log("CareCompare synthetic browser checks passed");
   } finally { await browser.close(); }

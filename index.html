@@ -75,8 +75,18 @@
     .reading small { display:block; font-size:.9rem }
     .graph { width:100%; min-width:530px; display:block }
     .graph text { fill:var(--ink); font-size:15px }
-    .graph .dot:focus circle,.graph .dot:hover circle { fill:var(--mint); stroke-width:5 }
-    .graph .dot { cursor:pointer }
+    .graph .dot:focus circle,.graph .dot[role=button]:hover circle { fill:var(--mint); stroke-width:5 }
+    .graph .dot[role=button] { cursor:pointer }
+    .controls { display:grid; gap:1rem; grid-template-columns:1fr 1.25fr auto; align-items:end }
+    .controls label { display:grid; min-width:0; font-weight:650; padding:0 }
+    .controls select { width:100%; min-width:0; font-weight:400 }
+    .bulk { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center }
+    .bulk button { padding:.4rem .75rem; background:var(--soft); color:var(--purple) }
+    .chart-note { color:var(--muted); font-size:.95rem }
+    #report .graph { min-width:0; max-width:780px; margin:auto }
+    @media screen and (max-width:700px) { #report .graph { min-width:530px } }
+    @media(max-width:850px) { .controls { grid-template-columns:minmax(0,1fr) } }
+    @media print { .graph { break-inside:avoid } .scroll { overflow:visible } }
     .words { white-space:pre-wrap; font-size:1.14rem; font-weight:650 }
     label { display:flex; gap:.65rem; align-items:baseline; padding:.45rem 0; cursor:pointer }
     input[type=checkbox] { flex:none; width:1.15rem; height:1.15rem; margin:0 }
@@ -296,6 +306,7 @@
     const $ = id => document.getElementById(id);
     const screenRoot = $("screen");
     const historyRows = [];
+    let byDate = false;
     let patient, questions = [], page = 0, category = 2, group, active, dates = [], exact;
     let reviewed, failure = "", busy = false;
     const chosen = new Set(), included = new Set(), omitted = new Set();
@@ -427,13 +438,6 @@
 
     // Describe a result consistently in the picker, saved question and provider copy.
     const dayLabel = day => formatDate(day) || "Date unavailable";
-    const describe = r => [r.name,dayLabel(r.day),r.detail,r.value,rounded(r) && "rounded"].filter(Boolean).join(" · ");
-    // Flag shortened quantity text while keeping the unrounded value in the document.
-    function rounded(r) {
-      const n = r.item.valueQuantity?.value;
-      return n != null && String(n) !== displayNumber(n);
-    }
-
     // Keep exact dates as columns and distinct method/unit combinations as rows.
     const unique = list => [...new Set(list)];
     const daysOf = rows => unique(rows.map(r => r.day)).sort();
@@ -471,12 +475,27 @@
       });
     }
 
+    // Preserve the source number in both the comparison table and attached context.
+    function exactValue(r) {
+      const q = r.item.valueQuantity;
+      return q?.value == null ? r.value :
+        (q.comparator || "") + q.value + " " + (unit(q) || "(unit unavailable)");
+    }
+
+    // Keep patient wording separate from the clinical values, even when editing.
+    function contextLine(r) {
+      return [r.name,dayLabel(r.day),r.detail,exactValue(r)].filter(Boolean).join(" · ");
+    }
+
+    // Both single and multi-reading questions use the same consent rules.
+    function attachments(q) {
+      return q.trend || (q.result ? [q.result] : []);
+    }
+
     // Only display ranges supplied for this precise reading, never a neighboring observation.
     function cellReading(r) {
-      const block = box("reading", element("strong",r.value));
+      const block = box("reading",element("strong",exactValue(r)));
       if (r.detail) block.append(element("small",r.detail));
-      if (rounded(r))
-        block.append(element("small","Rounded for display"));
       for (const range of r.item.referenceRange || []) {
         const bounds = [range.low && "Low " + resultText({valueQuantity:range.low}),
           range.high && "High " + resultText({valueQuantity:range.high}), range.text].filter(Boolean);
@@ -544,10 +563,12 @@
     }
 
     // Space points by elapsed time. A gap, comparator, unknown unit or duplicate time breaks the line.
-    function trend(set) {
+    function trend(set, selectedDays = null) {
+      const interactive = selectedDays !== null;
       const panel = box("card stack",element("h2",set[0]?.name || "Selected test"));
       const points = set.filter(r => Number.isFinite(r.stamp) && Number.isFinite(r.item.valueQuantity?.value)
         && !r.item.valueQuantity.comparator && unit(r.item.valueQuantity));
+      if (!interactive && points.length < 2) return null;
       if (!points.length) {
         panel.append(element("p",set.length ? "See the table for results without a plottable date or numeric value." : "No reading on these dates."));
         return panel;
@@ -556,7 +577,7 @@
       region.setAttribute("role","region");
       region.setAttribute("aria-label","Trend chart, scroll for more");
       region.tabIndex = 0;
-      const svg = svgNode(region,"svg",{viewBox:"0 0 660 215",class:"graph",role:"group","aria-label":set[0].name + ". Select a point to ask. Exact readings in the table below."});
+      const svg = svgNode(region,"svg",{viewBox:"0 0 660 215",class:"graph",role:"group","aria-label":set[0].name + (interactive ? ". Select a point to ask." : ". Shared readings only.")});
       const stamps = set.map(r => r.stamp).filter(Number.isFinite);
       const first = Math.min(...stamps), last = Math.max(...stamps);
       const values = points.map(r => r.item.valueQuantity.value);
@@ -566,11 +587,9 @@
       for (const level of [40,97,155]) svgNode(svg,"path",{d:"M15 "+level+" h630",stroke:"#dedfec"});
       const labels = [];
       let previous;
-      for (const day of dates) {
+      for (const day of unique([...daysOf(set), ...(selectedDays || [])]).sort()) {
         const matches = set.filter(r => r.day === day);
         const single = matches.length === 1 && points.includes(matches[0]) ? matches[0] : null;
-        // Do not draw across an omitted calendar column or an unavailable measurement.
-        if (previous && single && groupRows().some(r => r.key === active && r.day > previous.day && r.day < day)) previous = null;
         if (previous && single && single.stamp > previous.stamp) {
           const x1 = x(previous), x2 = x(single);
           svgNode(svg,"polygon",{points:[x1,155,x1,y(previous),x2,y(single),x2,155].join(" "),fill:"#efecff"});
@@ -581,16 +600,23 @@
       for (const [i,r] of points.entries()) {
         const close = points.some(t => t !== r && Math.abs(x(t)-x(r)) < 118);
         const overlapping = points.some(t => t !== r && Math.abs(x(t)-x(r)) < 15 && Math.abs(y(t)-y(r)) < 15);
-        const point = svgNode(svg,"g",{class:"dot",tabindex:0,role:"button","aria-label":"Ask about " + describe(r)});
-        svgNode(point,"title",{},describe(r));
+        const selected = selectedDays?.includes(r.day);
+        const point = svgNode(svg,"g",interactive ?
+          {class:"dot",tabindex:0,role:"button","aria-label":(selected ? "Selected date. " : "") + "Ask about " + contextLine(r)} :
+          {class:"dot",role:"img","aria-label":contextLine(r)});
+        svgNode(point,"title",{},contextLine(r));
+        if (selected) svgNode(point,"circle",{cx:x(r),cy:y(r),r:11,stroke:"#5940ce",fill:"#efecff"});
         svgNode(point,"circle",{cx:x(r),cy:y(r),r:13,fill:"transparent"});
         svgNode(point,"circle",{cx:x(r),cy:y(r),r:6,stroke:"#5940ce","stroke-width":3,fill:"white"});
-        point.onclick = () => editQuestion(null,[r]);
-        point.onkeydown = event => {
-          if (["Enter"," "].includes(event.key)) { event.preventDefault(); point.onclick(); }
-        };
+        if (interactive) {
+          point.onclick = () => editQuestion(null,[r]);
+          point.onkeydown = event => {
+            if (["Enter"," "].includes(event.key)) { event.preventDefault(); point.onclick(); }
+          };
+        }
         if (close) {
-          labels.push(button("Point " + (i+1) + " · " + describe(r),point.onclick,"link"));
+          const text = "Point " + (i+1) + " · " + contextLine(r);
+          labels.push(interactive ? button(text,point.onclick,"link") : element("p",text));
           if (overlapping) {
             const near = points.filter(t => Math.abs(x(t)-x(r)) < 15 && Math.abs(y(t)-y(r)) < 15);
             if (near[0] === r) svgNode(svg,"text",{x:x(r),y:y(r)-14,"text-anchor":"middle"},near.length + " readings");
@@ -601,7 +627,15 @@
           svgNode(svg,"text",{x:x(r),y:196,"text-anchor":"middle"},dayLabel(r.day));
         }
       }
-      panel.append(region,...labels,element("small","Select a point to ask. Only dated, exact numeric readings with units are plotted. Values may be rounded."));
+      panel.append(region);
+      if (labels.length) {
+        const key = element("details","");
+        key.append(element("summary","Closely spaced readings (" + labels.length + ")"),box("stack",...labels));
+        panel.append(key);
+      }
+      if (interactive) panel.append(element("p","Full history · Rings mark the selected dates. Select one point to ask about that reading.","chart-note"),
+        element("p","Comparing " + selectedDays.map(dayLabel).join(" · "),"chart-note"));
+      panel.append(element("small","Only dated numbers with units are plotted. Chart labels may be rounded."));
       return panel;
     }
 
@@ -652,43 +686,62 @@
         return;
       }
       const set = rows.filter(r => r.key === active && dates.includes(r.day));
-      const linked = questions.find(q => q.result && set.includes(q.result));
+      const linked = questions.find(q => attachments(q).some(r => set.includes(r)));
       const side = box("dark card stack",
         box("",element("span",linked?.priority ? "★ Priority" : "Visit question","pill priority")),
-        element("small",linked ? describe(linked.result) : "In your own words"),
+        element("small",linked ? attachments(linked).map(contextLine).join(" • ") : "In your own words"),
         element("p",linked?.text || "What would you like to ask at your next visit?","words"),
         box("row",button(linked ? "Edit question" : "Ask a question",() => editQuestion(linked,set),"link"),
           button("Visit summary →",() => navigate(2))));
-      const chart = trend(set);
+      const series = rows.filter(r => r.key === active);
+      const chart = trend(series,dates);
+      const askTrend = button("Ask about this trend",() => editQuestion(null,[],set));
+      askTrend.disabled = !set.length;
+      chart.append(box("row",askTrend,button("+ General question",() => editQuestion(),"link")));
       chart.append(definition(rows.find(r => r.key === active)));
       const picker = element("select","");
       picker.setAttribute("aria-label","Change test group");
       for (const name of unique(historyRows.filter(r => r.section === category).map(r => r.group)))
         picker.add(new Option(name,name,false,name === group));
       picker.onchange = () => { chooseGroup(category,picker.value); render(); focusTitle(); };
+      const selector = element("select","");
+      const options = testsOf(rows);
+      for (const [i,t] of options.entries()) selector.add(new Option(t.name,String(i),false,t.key === active));
+      selector.onchange = () => {
+        active = options[selector.selectedIndex].key;
+        exact = null;
+        render();
+        $("test-picker").focus();
+      };
+      selector.id = "test-picker";
+      const controls = box("controls card",
+        element("label","Test group"),element("label","Test"),
+        button("Choose dates (" + dates.length + ")",chooseDates));
+      controls.querySelectorAll("label").forEach((label,i) => label.append(i ? selector : picker));
       const history = element("details","");
       history.append(element("summary","All readings in this group (" + rows.length + ")"));
       for (const r of [...rows].reverse()) {
-        const line = box("row",element("strong",describe(r)),button("View result",() => {
+        const line = box("row",element("strong",contextLine(r)),button("View result",() => {
           chooseGroup(r.section,r.group,r);
           render();
           focusTitle();
         },"link"));
         history.append(line);
       }
-      screenRoot.append(box("grid",chart,side),box("card stack",
-        box("row",picker,button("+ General question",() => editQuestion(),"link"),
-          button("Choose dates (" + dates.length + ")",chooseDates)),
+      screenRoot.append(controls,box("grid",chart,side),box("card stack",
+        element("h2","Selected dates"),
         comparison(rows,dates,true),
         element("small","Groups are based on test codes, not confirmed reports. — means no result on that date. Times retain their recorded offset. Ranges appear only when supplied. Values may be rounded."),history));
     }
 
     // Add or edit the patient's words. Reuse the original reading even after changing filters.
-    function editQuestion(question, options = []) {
+    function editQuestion(question, options = [], comparisonSet = null) {
+      const context = question?.trend || comparisonSet;
+      let attach = true;
       if (question?.result) options = [question.result];
       const pick = element("select","");
       pick.id = "reading";
-      for (const [index,r] of options.entries()) pick.add(new Option(describe(r),String(index)));
+      for (const [index,r] of options.entries()) pick.add(new Option(contextLine(r),String(index)));
       const text = element("textarea","");
       text.id = "draft";
       text.required = true;
@@ -696,11 +749,18 @@
       text.value = question?.text || "";
       let priority = question?.priority || false;
       const body = box("stack");
-      if (options.length) {
+      if (context) {
+        const lines = box("stack",...context.map(r => element("p",contextLine(r))));
+        const toggle = check("Attach selected trend",true,on => {
+          attach = on;
+          lines.hidden = !on;
+        });
+        body.append(box("card soft stack",toggle,lines,element("small","Uncheck to remove the readings. Only your words go in the question.")));
+      } else if (options.length) {
         const label = element("label","Attach this reading");
         label.htmlFor = pick.id;
-        const detail = element("small",describe(options[0]));
-        pick.onchange = () => detail.textContent = describe(options[pick.selectedIndex]);
+        const detail = element("small",contextLine(options[0]));
+        pick.onchange = () => detail.textContent = contextLine(options[pick.selectedIndex]);
         body.append(label,pick,detail);
       }
       const caption = element("label","My words");
@@ -711,7 +771,9 @@
       dialog(question ? "Edit question" : "Add a question",body,"Save question",() => {
         if (!text.value.trim()) { text.setCustomValidity("Enter your question."); text.reportValidity(); return false; }
         const item = question || {};
-        Object.assign(item,{ text:text.value.trim(), priority, result:options[pick.selectedIndex] });
+        Object.assign(item,{ text:text.value.trim(), priority, result:options[pick.selectedIndex],
+          trend:context && attach ? Object.freeze([...context]) : null });
+        if (!attach) omitted.delete(item);
         if (!question) questions.push(item);
         invalidate();
         render();
@@ -724,11 +786,21 @@
 
     // Display the optional clinical link separately from the patient's wording.
     function questionCard(q, provider = false) {
-      const tags = box("row",element("span",provider ? "Patient question" : q.result ? "Linked to a result" : "General question","pill mint"));
+      const tags = box("row",element("span",provider ? "Patient question" : q.trend ? "Linked to a trend" : q.result ? "Linked to a result" : "General question","pill mint"));
       if (q.priority) tags.prepend(element("span","★ Priority","pill priority"));
       const card = box("card stack" + (provider ? " dark" : ""),tags,element("p",q.text,"words"));
-      if (q.result) {
-        const detail = box("row",element("small",describe(q.result)));
+      if (q.trend) {
+        const context = box("stack",...q.trend.map(r => element("small",contextLine(r))));
+        if (!provider) context.append(button("View trend",() => {
+          const [first] = q.trend;
+          chooseGroup(first.section,first.group,first);
+          dates = daysOf(q.trend);
+          exact = null;
+          navigate(0);
+        },"link"));
+        card.append(context);
+      } else if (q.result) {
+        const detail = box("row",element("small",contextLine(q.result)));
         if (!provider) detail.append(button("View result",() => {
           chooseGroup(q.result.section,q.result.group,q.result);
           navigate(0);
@@ -778,35 +850,80 @@
       for (const id of ["viewer","external"]) $(id).removeAttribute("href");
     }
 
-    // Show test and date checkboxes. Each dated checkbox controls exactly one reading.
+    // Both layouts edit the same selection. Each dated checkbox controls one reading.
     function prepare() {
       screenRoot.append(element("h1","Prepare my visit summary"),
         element("p","Choose the tests, dates and questions your provider should see. Nothing is selected by default."));
-      const left = box("card stack",element("h2","Results"));
+      const left = box("card stack",box("row",element("h2","Results"),bulk("All results",historyRows)));
       const counts = box("dark card stack");
       const decisions = box("stack");
       const fields = [];
+      const questionInputs = new Map();
+
+      // Apply all or none to the supplied scope only. Keep both views on the same sets.
+      function bulk(title, rows, qs = []) {
+        const controls = box("bulk");
+        const scope = new Set(rows);
+        controls.setAttribute("role","group");
+        controls.setAttribute("aria-label",title);
+        for (const on of [true,false]) {
+          controls.append(button(on ? "Select all" : "Clear all",() => {
+            for (const r of rows) on ? chosen.add(r) : chosen.delete(r);
+            for (const q of qs) {
+              if (on) included.add(q);
+              else { included.delete(q); omitted.delete(q); }
+            }
+            for (const field of fields) {
+              if (field.dates && field.rows.every(r => scope.has(r))) field.dates.hidden = !on;
+            }
+            update();
+          }));
+        }
+        return controls;
+      }
+      const switcher = box("switch");
+      for (const [i,label] of ["By test","By date"].entries()) {
+        const tab = button(label,() => {
+          byDate = Boolean(i);
+          render();
+          screenRoot.querySelector("[aria-pressed=true]").focus();
+        });
+        tab.setAttribute("aria-pressed",String(byDate === Boolean(i)));
+        switcher.append(tab);
+      }
+      screenRoot.append(box("row",switcher,box("bulk",element("strong","Whole summary"),bulk("Whole summary",historyRows,questions))));
       // Refresh counts and require a decision for every missing linked result.
       function update() {
         invalidate();
         for (const {toggle,rows,inputs,dates} of fields) {
+          if (!dates) { toggle.checked = chosen.has(rows[0]); continue; }
           if (rows.some(r => chosen.has(r))) dates.hidden = false;
           toggle.checked = !dates.hidden;
           rows.forEach((r,i) => inputs[i].checked = chosen.has(r));
         }
+        for (const [q,input] of questionInputs) input.checked = included.has(q);
         decisions.replaceChildren();
         let blocked = false;
         for (const q of included) {
-          if (!q.result || chosen.has(q.result)) { omitted.delete(q); continue; }
+          const attached = attachments(q);
+          if (!attached.length) continue;
+          const missing = attached.filter(r => !chosen.has(r));
           const omit = omitted.has(q);
-          if (!omit) blocked = true;
-          decisions.append(box("card soft stack",element("strong","Linked reading excluded"),
-            element("p",q.text),element("p",describe(q.result)),
-            button("Include this reading",() => { chosen.add(q.result); update(); }),
+          if (missing.length && !omit) blocked = true;
+          const decision = box("card soft stack",element("strong",missing.length ?
+            "Linked readings excluded (" + missing.length + ")" : "Linked readings selected"),
+            element("p",q.text),...attached.map(r => element("p",contextLine(r))));
+          if (missing.length) decision.append(button(attached.length === 1 ? "Include this reading" : "Include linked readings",() => {
+            for (const r of missing) chosen.add(r);
+            omitted.delete(q);
+            update();
+          }));
+          decision.append(element("small","Words only removes this question’s links. Separately checked results still appear in the summary."),
             button(omit ? "✓ Sharing words only · Undo" : "Share words only",() => {
               if (omit) omitted.delete(q); else omitted.add(q);
               update();
-            },"link")));
+            },"link"));
+          decisions.append(decision);
         }
         const preview = button("Preview provider view →",review);
         preview.disabled = blocked || !(chosen.size || included.size);
@@ -816,11 +933,26 @@
             daysOf([...chosen]).length + " date groups"),
           element("p",included.size + " of " + questions.length + " questions"),preview);
       }
-      for (const section of [2,0,1,3]) {
+      if (byDate) {
+        for (const day of daysOf(historyRows).reverse()) {
+          const all = historyRows.filter(r => r.day === day);
+          const field = element("fieldset","");
+          field.append(element("legend",dayLabel(day)),bulk(dayLabel(day),all));
+          for (const r of all) {
+            const item = check(contextLine(r),chosen.has(r),on => {
+              if (on) chosen.add(r); else chosen.delete(r);
+              update();
+            });
+            fields.push({toggle:item.firstChild,rows:[r]});
+            field.append(item);
+          }
+          left.append(field);
+        }
+      } else for (const section of [2,0,1,3]) {
         const all = historyRows.filter(r => r.section === section);
         if (!all.length) continue;
         const field = element("fieldset","");
-        field.append(element("legend",sections[section]));
+        field.append(element("legend",sections[section]),bulk(sections[section],all));
         for (const test of testsOf(all)) {
           const rows = all.filter(r => r.key === test.key).reverse();
           const dates = box("soft card",element("small","Check each reading to include it."));
@@ -829,7 +961,7 @@
           dates.hidden = !rows.some(r => chosen.has(r));
           const inputs = [];
           for (const r of rows) {
-            const pick = check([dayLabel(r.day),r.detail,r.value,rounded(r) && "rounded"].filter(Boolean).join(" · "),chosen.has(r),on => {
+            const pick = check([dayLabel(r.day),r.detail,exactValue(r)].filter(Boolean).join(" · "),chosen.has(r),on => {
               if (on) chosen.add(r); else chosen.delete(r);
               update();
               if (!rows.some(item => chosen.has(item))) {
@@ -856,12 +988,15 @@
       if (!fields.length) left.append(element("p",failure || "No results to select."));
       left.append(element("h2","Patient questions"),element("p","Free text may mention results even if you leave the reading out."));
       if (!questions.length) left.append(button("Add a question",() => editQuestion(),"link"));
+      if (questions.length) left.append(bulk("Patient questions",[],questions));
       for (const q of orderedQuestions()) {
-        left.append(check((q.priority ? "★ Priority · " : "") + q.text,included.has(q),on => {
+        const item = check((q.priority ? "★ Priority · " : "") + q.text,included.has(q),on => {
           if (on) included.add(q);
           else { included.delete(q); omitted.delete(q); }
           update();
-        }));
+        });
+        questionInputs.set(q,item.firstChild);
+        left.append(item);
       }
       left.append(decisions);
       counts.setAttribute("aria-live","polite");
@@ -910,13 +1045,18 @@
     }
 
     // Create one patient-authored XHTML narrative for each checked question.
-    // Text nodes escape markup. The section focus points only to an explicitly included result.
+    // Single questions use focus. Trends reference checked document entries only.
     function questionSection(q, author, links) {
       const title = q.priority ? "Priority patient question" : "Patient question";
       const div = document.createElementNS("http://www.w3.org/1999/xhtml","div");
       div.textContent = q.text;
       const section = { title, author:[author], text:{status:"additional",div:new XMLSerializer().serializeToString(div)} };
-      if (q.result && !omitted.has(q)) {
+      if (q.trend && !omitted.has(q)) {
+        section.entry = q.trend.map(r => {
+          if (!links.has(r)) throw new Error("Missing trend selection");
+          return links.get(r);
+        });
+      } else if (q.result && !omitted.has(q)) {
         if (!links.has(q.result)) throw new Error("Missing selection");
         section.focus = links.get(q.result);
       }
@@ -990,7 +1130,8 @@
         const xml = new DOMParser().parseFromString(section.text.div,"application/xml");
         if (xml.documentElement.localName !== "div") throw new Error("Invalid question");
         const result = links.get(section.focus?.reference);
-        report.append(questionCard({text:xml.documentElement.textContent,result,
+        const trend = section.entry?.map(ref => links.get(ref.reference)).filter(Boolean);
+        report.append(questionCard({text:xml.documentElement.textContent,result,trend:trend?.length ? trend : null,
           priority:section.title === "Priority patient question"},true));
       }
       for (const [index,title] of sections.entries()) {
@@ -1000,6 +1141,11 @@
         for (const name of unique(categoryRows.map(r => r.group))) {
           const subset = categoryRows.filter(r => r.group === name);
           if (title !== name) card.append(element("h3",name));
+          // Use only the decrypted or reviewed entries, never the working patient history.
+          for (const test of testsOf(subset)) {
+            const graph = trend(subset.filter(r => r.key === test.key));
+            if (graph) card.append(graph);
+          }
           const days = daysOf(subset);
           for (let i=0;i<days.length;i+=3) {
             const cols = days.slice(i,i+3);
@@ -1238,6 +1384,7 @@
     function resetRecord() {
       invalidate();
       patient = active = exact = group = null;
+      byDate = false;
       questions = [];
       historyRows.length = 0;
       chosen.clear();
