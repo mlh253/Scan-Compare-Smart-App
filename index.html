@@ -59,6 +59,7 @@
       <a href="./" id="sign-out" hidden>Sign out</a>
     </header>
     <p role="status" id="status">Loading your record…</p>
+    <button type="button" id="retry" hidden>Try again</button>
     <nav id="signed-out" hidden aria-label="Account">
       <a href="./launch.html">Sign in</a>
       <a href="./health.html">Health check</a>
@@ -579,7 +580,10 @@
         });
         if (!upload.ok) throw new Error("Upload failed");
         const payload = { url, key: base64url(key), label: "Sandbox patient summary" };
-        const link = new URL("index.html?shared=1", location.href).href + "#shlink:/" +
+        feedback.textContent = "Checking that the encrypted summary opens…";
+        const verified = await retrieveSummary(payload, "Sandbox sender verification");
+        if (verified.entry.length !== historyRows.length + 2) throw new Error("Incomplete summary");
+        const link = new URL("index.html?shared=1&viewer=3", location.href).href + "#shlink:/" +
           base64url(new TextEncoder().encode(JSON.stringify(payload)));
         const qr = qrcode(0, "M");
         qr.addData(link);
@@ -591,8 +595,8 @@
         document.getElementById("shared").hidden = false;
         button.hidden = true;
         feedback.textContent = "Scan with a phone camera or open the summary below.";
-      } catch {
-        feedback.textContent = "We couldn’t create a QR code. Check your connection and try again.";
+      } catch (error) {
+        feedback.textContent = error.publicMessage || "We couldn’t create a QR code. Check your connection and try again.";
         button.disabled = false;
       }
     }
@@ -647,26 +651,54 @@
       return (await response.text()).trim();
     }
 
-    // Request the demo manifest. Show its snapshot in the portal tabs without
-    // starting OAuth, accessing a signed-in record or offering to share it again.
+    // Read the manifest and its encrypted file again if the first request fails.
+    // Only show the failed step, never the private URL, key or raw server response.
+    async function retrieveSummary(payload, recipient) {
+      let message = "This link is incomplete. Please open the original link or scan the code again.";
+      try {
+        if (!/^https:\/\/api\.vaxx\.link\/api\/shl\/[A-Za-z0-9_-]{43}$/.test(payload.url) ||
+            !/^[A-Za-z0-9_-]{43}$/.test(payload.key)) throw new Error();
+        let file;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            message = "The sharing service didn’t respond. Check your connection and try again.";
+            const response = await fetch(payload.url, {
+              method: "POST", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ recipient, embeddedLengthMax: 50000000 })
+            });
+            if (!response.ok) {
+              message = "The sharing service couldn’t retrieve this link (HTTP " + response.status + ").";
+              throw new Error();
+            }
+            message = "The encrypted file couldn’t be downloaded. Try again or request a new link.";
+            file = await readSummaryFile(await response.json(), payload.url);
+            break;
+          } catch (error) {
+            if (attempt) throw error;
+          }
+        }
+        message = "This browser couldn’t decrypt the summary. Open the complete link in Safari or Chrome.";
+        return await unlockFile(file, payload.key);
+      } catch {
+        const error = new Error("Summary unavailable");
+        error.publicMessage = message;
+        throw error;
+      }
+    }
+
+    // Decode the fragment locally and show the shared snapshot without starting OAuth.
     async function viewSharedRecord() {
       document.title = "Shared health summary";
       document.querySelector("h1").textContent = document.title;
       statusLine.textContent = "Opening encrypted summary…";
+      let problem = "The link is incomplete. Open the original link or scan the entire QR code.";
       try {
-        const payload = JSON.parse(new TextDecoder().decode(decodeBytes(location.hash.slice("#shlink:/".length))));
-        if (!/^https:\/\/api\.vaxx\.link\/api\/shl\/[A-Za-z0-9_-]{43}$/.test(payload.url)) {
-          throw new Error("Unknown manifest");
-        }
-        const response = await fetch(payload.url, {
-          method: "POST", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ recipient: "Sandbox summary viewer", embeddedLengthMax: 50000000 })
-        });
-        if (!response.ok) throw new Error("Unavailable summary");
-        const manifest = await response.json();
-        const file = await readSummaryFile(manifest, payload.url);
-        const bundle = await unlockFile(file, payload.key);
+        const fragment = decodeURIComponent(location.hash.slice(1)).trim();
+        if (!fragment.startsWith("shlink:/")) throw new Error();
+        const payload = JSON.parse(new TextDecoder().decode(decodeBytes(fragment.slice(8))));
+        const bundle = await retrieveSummary(payload, "Sandbox summary viewer");
+        problem = "The summary opened but its records couldn’t be displayed. Please request a new summary.";
         const patientEntry = bundle.entry[1];
         if (bundle.type !== "document" || patientEntry.resource.resourceType !== "Patient" ||
             !patientEntry.fullUrl) throw new Error("Invalid summary");
@@ -678,10 +710,14 @@
         message.textContent = historyRows.length ? "Shared on " + formatDate(bundle.timestamp) :
           "No observations were shared.";
         showIdentity(patientEntry.resource);
-      } catch {
+      } catch (error) {
         document.getElementById("record").hidden = true;
         statusLine.hidden = false;
-        statusLine.textContent = "We couldn’t open this summary. Scan the full code again or ask for a new link.";
+        statusLine.textContent = error.publicMessage || problem;
+        const retry = document.getElementById("retry");
+        retry.hidden = false;
+        // Reload the same private link to request a fresh file location.
+        retry.onclick = () => location.reload();
       }
     }
 
