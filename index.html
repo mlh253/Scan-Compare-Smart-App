@@ -1,95 +1,157 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <meta name="referrer" content="no-referrer">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My health record | SMART Patient App</title>
+  <title>CareCompare</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"
     integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
   <style>
-    button { font: inherit; font-weight: 600; cursor: pointer; border: 0; border-radius: .6rem;
-      background: #00665f; color: white; padding: .8rem 1rem; margin-top: 1rem; }
-    button:disabled { opacity: .7; cursor: wait; }
-    #feedback:not(:empty) { margin-top: 1rem; }
-    #shared { text-align: center; }
-    #qr svg { width: min(100%, 21rem); height: auto; display: block; margin: auto; }
-    [hidden] { display: none !important; }
-    body { margin: 0; background: #f3f7f8; color: #173348; font: 1.0625rem/1.5 system-ui, sans-serif; }
-    main { max-width: 46rem; margin: auto; padding: clamp(1rem, 5vw, 4rem) 1rem; overflow-wrap: anywhere; }
-    header, nav { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
-    header { justify-content: space-between; margin-bottom: 1.5rem; }
-    h1, h2, dl, dd, p { margin: 0; }
-    h1 { font-size: clamp(1.6rem, 5vw, 2.25rem); letter-spacing: -.035em; }
-    h2 { font-size: 1.35rem; margin: 2rem 0 .8rem; }
-    a { color: #00665f; font-weight: 600; text-underline-offset: .2em; padding: .65rem 0; }
-    a:focus-visible { outline: 3px solid #0059ad; outline-offset: 3px; }
-    .card { border: 1px solid #d4e0e4; border-radius: 1rem; background: white; padding: 1.25rem; }
-    #identity { background: #104e54; color: white; display: flex; flex-wrap: wrap; gap: 1rem 3rem; }
-    #identity div:first-child { width: 100%; font-size: 1.5rem; }
-    #identity dt { color: #c9eeea; font-size: .95rem; }
-    dd { font-weight: 600; }
-
-    .measurements { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap: .9rem; align-items: start; }
-    .measurement { padding: 1rem 1.2rem; box-shadow: 0 3px 8px #12384308; }
-    .measurement h4 { margin: 0 0 .35rem; font-size: 1.05rem; }
-    .reading { font-weight: 650; font-size: 1.25rem; margin: .3rem 0; font-variant-numeric: tabular-nums; }
-    .change { color: #41586b; font-size: .9rem; margin-bottom: .5rem; }
-    #message, #history { margin-top: 1.5rem; }
-    .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; margin-bottom: 1rem; }
-    .tabs button { margin: 0; background: #e0eeed; color: #16484b; font-size: .96rem; padding: .75rem .4rem; }
-    .tabs [aria-selected="true"] { background: #104e54; color: white; text-decoration: underline; text-underline-offset: .25em; }
-    .tabs button:focus-visible { outline: 3px solid #0059ad; outline-offset: 2px; }
-    @media (max-width: 42rem) { .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-
-    #history h3 { font-size: 1rem; color: #395465; margin: 1.3rem 0 .6rem; }
-    #history section { scroll-margin-top: 1rem; }
-    .measurement details { border-top: 1px solid #d4e0e4; margin-bottom: -.65rem; }
-    .measurement summary { font-size: .95rem; }
-    summary { cursor: pointer; padding: .8rem 0; font-weight: 600; color: #00665f; }
-    #history ul { margin: 0; padding: 0; list-style: none; }
-    #history li { padding: .9rem 0; border-top: 1px solid #d4e0e4; }
-    #history small { display: block; color: #485e70; margin-bottom: .25rem; }
+    :root { --ink:#202043; --purple:#5940ce; --deep:#262155; --mint:#aff2de; --soft:#efecff; --line:#dfdff0; --muted:#545476; }
+    * { box-sizing:border-box }
+    [hidden] { display:none!important }
+    body { background:#f6f6fe; color:var(--ink); font:1rem/1.5 system-ui,sans-serif; margin:0; overflow-wrap:anywhere }
+    header { background:white; border-bottom:1px solid var(--line) }
+    .wrap, main { width:min(1180px,93%); margin:auto }
+    .bar,.row,nav,.brand { display:flex; gap:1rem; align-items:center; flex-wrap:wrap }
+    .bar,.row { justify-content:space-between }
+    .bar { min-height:80px; padding:.65rem 0 }
+    .brand { font-size:1.45rem; font-weight:800; letter-spacing:-.04em; gap:.55rem }
+    .brand svg { width:42px }
+    #avatar { display:grid; place-items:center; width:44px; height:44px; background:var(--mint); border-radius:50%; font-weight:700 }
+    main { padding:1.5rem 0 4rem }
+    h1,h2,h3,p { margin:0 }
+    h1 { font-size:clamp(1.65rem,3vw,2.25rem); letter-spacing:-.035em; line-height:1.2 }
+    h2 { font-size:1.4rem }
+    h3 { font-size:1.12rem }
+    a,button,summary { color:var(--purple); cursor:pointer; font-weight:650 }
+    input,textarea,select,button { font:inherit; max-width:100%; color:inherit; accent-color:var(--purple) }
+    button,select,textarea { border-radius:.65rem; border:1px solid #9393af; padding:.65rem 1rem; background:white }
+    button { background:var(--purple); color:white; border:0; min-height:44px; font-weight:650 }
+    button:hover { box-shadow:inset 0 0 0 2px currentColor }
+    button:disabled { background:#e3e2ef; color:#595872; cursor:default }
+    .link,nav button { color:var(--purple); padding:.5rem; background:transparent }
+    nav button { color:var(--muted); border-radius:0; border-bottom:4px solid transparent }
+    nav [aria-current=page] { border-color:var(--purple); color:var(--purple) }
+    :focus-visible { outline:3px solid #145caa; outline-offset:3px; box-shadow:0 0 0 3px white }
+    .pill,#count { border-radius:2rem; color:#423692; background:var(--soft); font-size:.9rem; font-weight:650; padding:.28rem .8rem; display:inline-block }
+    #count,.priority { background:#ffe3d3; color:#803413 }
+    .mint,.dark button { background:var(--mint); color:#103d40 }
+    .muted,small { color:var(--muted); font-size:1rem }
+    #identity { justify-content:flex-start; margin-bottom:1rem; gap:.6rem 1.15rem }
+    .grid { display:grid; grid-template-columns:minmax(0,2fr) minmax(300px,1fr); gap:1.25rem; align-items:start }
+    .grid>* { min-width:0 }
+    .grid>.dark { align-self:stretch }
+    .dark .words { font-size:1.17rem }
+    .dark.stack { gap:1rem }
+    .graph text { font-weight:500 }
+    .graph .axis { fill:var(--muted) }
+    .graph .dot:focus-visible { outline:none }
+    .graph .dot:focus-visible circle { stroke:#093577 }
+    .switch button { padding-inline:.85rem }
+    .card select { font-weight:700 }
+    .selected th button::before { content:"● "; color:var(--purple) }
+    #report .row { justify-content:flex-start }
+    #review>.row { justify-content:flex-end }
+    #review>.row #back { margin-right:auto }
+    .stack { display:grid; gap:1.2rem; grid-template-columns:minmax(0,1fr) }
+    .card,dialog { background:white; border:1px solid var(--line); border-radius:1.4rem; padding:clamp(1rem,2vw,1.65rem); box-shadow:0 3px 10px #28235104 }
+    .dark { background:var(--deep); color:white; align-content:space-between }
+    .dark small { color:var(--mint) }
+    .dark .link { background:transparent; color:white }
+    .soft,.selected { background:var(--soft) }
+    .switch { display:flex; flex-wrap:wrap; border:1px solid var(--line); background:white; border-radius:2rem; padding:.28rem }
+    .switch button { border-radius:2rem }
+    .switch [aria-pressed=false] { background:white; color:var(--muted) }
+    .scroll { overflow:auto; max-width:100% }
+    table { border-collapse:collapse; width:100%; text-align:left }
+    th,td { padding:.75rem; border-bottom:1px solid var(--line); vertical-align:top; min-width:10rem }
+    th:first-child { min-width:12rem }
+    th button { color:var(--ink); text-align:left }
+    .selected th button { color:var(--purple); text-decoration:underline }
+    .reading + .reading { border-top:1px dashed #aba9cc; margin-top:.5rem; padding-top:.5rem }
+    .reading small { display:block; font-size:.9rem }
+    .graph { width:100%; min-width:530px; display:block }
+    .graph text { fill:var(--ink); font-size:15px }
+    .graph .dot:focus circle,.graph .dot:hover circle { fill:var(--mint); stroke-width:5 }
+    .graph .dot { cursor:pointer }
+    .words { white-space:pre-wrap; font-size:1.14rem; font-weight:650 }
+    label { display:flex; gap:.65rem; align-items:baseline; padding:.45rem 0; cursor:pointer }
+    input[type=checkbox] { flex:none; width:1.15rem; height:1.15rem; margin:0 }
+    fieldset { border:0; border-bottom:1px solid var(--line); padding:.5rem 0 1rem; margin:0; min-width:0 }
+    legend { font-size:1.2rem; font-weight:700 }
+    details { padding:.5rem 0 }
+    details>*+* { margin-top:.6rem }
+    dialog { width:min(94%,38rem); color:var(--ink); max-height:90dvh }
+    dialog::backdrop { background:#19143888 }
+    textarea { width:100%; min-height:8rem; resize:vertical }
+    #qr svg { display:block; margin:auto; width:min(100%,350px); height:auto }
+    #review { margin-top:1.3rem }
+    #report:empty { display:none }
+    @media(max-width:850px) {
+      .grid { grid-template-columns:minmax(0,1fr) }
+      nav { order:3; width:100%; gap:.25rem; justify-content:space-between }
+      nav button { padding:.35rem; flex:1; min-width:5rem }
+      .row,.bar { gap:.6rem }
+      .brand { font-size:1.2rem }
+      #avatar { width:38px;height:38px }
+    }
+    @media(max-width:420px) {
+      .switch { width:100%; border-radius:1rem }
+      .switch button { flex:1; padding:.4rem }
+      .card { padding:.85rem }
+      #account { margin-left:auto }
+    }
+    @media(prefers-reduced-motion:reduce) { * { scroll-behavior:auto!important; transition:none!important } }
+    @media print {
+      body, .dark { background:white; color:black }
+      body>*:not(main), main>*:not(#review), #review>*:not(#report) { display:none!important }
+      main,#review,.scroll { width:100%; overflow:visible; margin:0; padding:0 }
+      .stack { display:block }
+      .card { box-shadow:none; padding:.6rem; margin-bottom:1rem; border-radius:0 }
+      .dark small,small,.pill { color:black }
+      th,td,th:first-child { min-width:0; padding:.35rem; font-size:10pt }
+      table { table-layout:fixed }
+      tr,.dark { break-inside:avoid }
+      h2,h3 { break-after:avoid }
+    }
   </style>
 </head>
 <body>
-  <main>
-    <header>
-      <h1>My health record</h1>
-      <a href="./" id="sign-out" hidden>Sign out</a>
-    </header>
-    <p role="status" id="status">Loading your record…</p>
-    <button type="button" id="retry" hidden>Try again</button>
-    <nav id="signed-out" hidden aria-label="Account">
-      <a href="./launch.html">Sign in</a>
-      <a href="./health.html">Health check</a>
-    </nav>
-    <div id="record" hidden>
-      <dl class="card" id="identity">
-        <div><dt>Name</dt><dd id="name"></dd></div>
-        <div><dt>Gender</dt><dd id="gender"></dd></div>
-        <div><dt>Birth date</dt><dd id="birth"></dd></div>
-        <div><dt>Age</dt><dd id="age"></dd></div>
-      </dl>
-      <p role="status" id="message">Loading results…</p>
-      <section id="history" hidden aria-label="Results">
-
-      </section>
-      <section id="sharing" hidden aria-labelledby="share-title">
-        <h2 id="share-title">SMART Health Link</h2>
-        <div class="card">
-          <p><strong>Sandbox patients only.</strong> Creating a QR code uploads an encrypted copy of your identity and your entire observation history (<span id="share-count"></span> records), including older and potentially sensitive results, to the vaxx.link demo service. The SMART Health Card Viewer opens the summary and can save a PDF. Anyone with the code or link can read it, even after you sign out.</p>
-          <button type="button" id="create">Create QR code</button>
-          <p id="feedback" role="status"></p>
-          <div id="shared" hidden>
-            <div id="qr"></div>
-            <a id="viewer" target="_blank" rel="noopener noreferrer">Open shared summary</a>
-          </div>
-        </div>
-      </section>
+<header><div class="bar wrap">
+  <div class="brand"><svg viewBox="0 0 42 42" aria-hidden="true"><rect width="42" height="42" rx="12" fill="#5940ce"/><path d="M4 21H12L17 10L24 32L29 19H38" stroke="white" stroke-width="3" stroke-linejoin="round" fill="none"/></svg>CareCompare</div>
+  <nav id="nav" hidden aria-label="Visit preparation">
+    <button>Compare</button><button>My questions <span id="count">0</span></button><button>Visit summary</button>
+  </nav>
+  <div id="account" class="row" hidden><span id="avatar"></span><button class="link" id="sign-out">Sign out</button></div>
+  <span class="pill" id="provider" hidden>Read-only provider view</span>
+</div></header>
+<main>
+  <div id="identity" class="row" hidden></div>
+  <p id="status" role="status">Loading your record…</p>
+  <button type="button" id="retry" hidden>Try again</button>
+  <div id="signed-out" class="row" hidden><a href="./launch.html">Sign in</a><a href="./health.html">Health check</a></div>
+  <div id="screen" class="stack"></div>
+  <section id="review" class="stack" hidden>
+    <div class="row"><button id="back" class="link">← Edit selection</button><button id="print">Print summary</button></div>
+    <div id="report" class="stack"></div>
+    <div class="card stack" id="sharing">
+      <h2>Share after reviewing</h2>
+      <p><strong>Synthetic data only.</strong> Create QR code sends the encrypted selection to the third-party vaxx.link demo service. Anyone with the code or link can read it. Closing this page or editing the selection does not revoke existing links.</p>
+      <label><input id="confirm" type="checkbox">I reviewed this selection and want to share it.</label>
+      <button id="create" disabled>Create QR code</button>
+      <p role="status" id="feedback"></p>
+      <div id="shared" class="stack" hidden><div id="qr"></div>
+        <a id="viewer" target="_blank" rel="noopener noreferrer">Open shared summary</a>
+        <a id="external" target="_blank" rel="noopener noreferrer">Open original SMART Health Card Viewer for PDF (display may differ)</a>
+      </div>
     </div>
-  </main>
-  <script>
+  </section>
+</main>
+<dialog id="modal" aria-labelledby="dialogTitle"><form id="form" class="stack"></form></dialog>
+<script>
     const codes = {
       height: "8302-2", panel: "85354-9", systolic: "8480-6",
       diastolic: "8462-4", hdl: "2085-9", ldl: "13457-7",
@@ -97,16 +159,6 @@
     };
     const missing = "Not recorded";
     const statusLine = document.getElementById("status");
-    const message = document.getElementById("message");
-    const signOut = document.getElementById("sign-out");
-
-    // Clear the local session without a server request so the sign-in links return.
-    signOut.onclick = function (event) {
-      event.preventDefault();
-      sessionStorage.clear();
-      location.href = "./";
-    };
-
     // Read Patient.name locally. Prefer official names and accept text or family alone.
     function formatName(patient) {
       const names = Array.isArray(patient.name) ? patient.name : [];
@@ -227,24 +279,6 @@
       return typeof value === "number" && Math.abs(value) >= 1 ? String(Number(value.toFixed(2))) :
         typeof value === "number" ? String(Number(value.toPrecision(4))) : String(value);
     }
-
-    // Read the two panel components together or show every labeled part of another panel.
-    function cardValue(row) {
-      if (!row.component?.length) return resultText(row);
-      let high, low;
-      const parts = [];
-      if (resultText(row) !== "") parts.push(resultText(row));
-      for (const part of row.component) {
-        if (resultCode(part) === codes.systolic) high = part.valueQuantity;
-        if (resultCode(part) === codes.diastolic) low = part.valueQuantity;
-        parts.push((label(part.code) || "Component") + ": " + resultText(part));
-      }
-      if (parts.length === 2 && high?.value != null && low?.value != null && unit(high) === unit(low)) {
-        return displayNumber(high.value) + "/" + displayNumber(low.value) + " " + unit(high);
-      }
-      return parts.join(" · ");
-    }
-
     // Create portal elements using plain text so record labels never become HTML.
     function element(tag, text, style) {
       const node = document.createElement(tag);
@@ -252,298 +286,754 @@
       if (style) node.className = style;
       return node;
     }
-
-    // Compare the two latest dated numbers only when their units match.
-    // A direction describes change, without implying a clinical judgment.
-    function trend(items) {
-      const [current, previous] = items;
-      if (!previous || !Number.isFinite(previous.stamp) || current.stamp === previous.stamp) return "";
-      const changes = [];
-      for (const part of current.row.component || [current.row]) {
-        let prior = previous.row;
-        if (part !== current.row) {
-          const code = resultCode(part);
-          if (![codes.systolic, codes.diastolic].includes(code)) continue;
-          for (const candidate of previous.row.component || []) {
-            if (resultCode(candidate) === code) prior = candidate;
-          }
-        }
-        const a = part.valueQuantity, b = prior.valueQuantity;
-        if (!Number.isFinite(a?.value) || !Number.isFinite(b?.value) || a.comparator || b.comparator ||
-            !unit(a) || unit(a) !== unit(b)) continue;
-        const delta = a.value - b.value;
-        const prefix = part === current.row ? "" : resultCode(part) === codes.systolic ? "Systolic " : "Diastolic ";
-        changes.push(prefix + (delta === 0 ? "Unchanged" :
-          (delta > 0 ? "↑ Up " : "↓ Down ") + Number(Math.abs(delta).toPrecision(3)) + " " + unit(a)));
-      }
-      return changes.join(" · ");
-    }
-
-    // Show the latest value, change from the previous reading and a dated history.
-    function measurementCard(test) {
-      const { items, name } = test;
-      const card = element("article", "", "card measurement");
-      card.append(element("h4", name));
-      const list = element("ul", "");
-      for (const { row, date } of items) {
-        const detail = [formatDate(date) || "Date unavailable", row.status !== "final" && row.status].filter(Boolean).join(" · ");
-        const line = element("li", "");
-        line.append(element("small", detail), element("p", cardValue(row)));
-        list.append(line);
-      }
-      const latest = list.firstChild;
-      latest.lastChild.className = "reading";
-      const current = element("div", "");
-      current.append(...latest.childNodes);
-      latest.remove();
-      card.append(current);
-      const change = trend(items);
-      if (change) card.append(element("p", change + " vs. previous", "change"));
-      if (items.length > 1) {
-        const details = element("details", "");
-        details.append(element("summary", "View history (" + (items.length - 1) + ")"), list);
-        card.append(details);
-      }
-      return card;
-    }
-
-    // Show only the selected tab's panel without changing the observations shared by QR.
-    function selectTab(selected) {
-      for (const tab of selected.parentElement.children) {
-        const active = tab === selected;
-        tab.setAttribute("aria-selected", String(active));
-        tab.tabIndex = active ? 0 : -1;
-        document.getElementById(tab.getAttribute("aria-controls")).hidden = !active;
-      }
-    }
-
-    // Read the clicked tab and display its category.
-    function openCategory(event) {
-      selectTab(event.currentTarget);
-    }
-
-    // Move keyboard focus and selection together using arrows, Home or End.
-    function navigateTabs(event) {
-      const tabs = [...event.currentTarget.children];
-      const index = tabs.indexOf(event.target);
-      const target = { ArrowRight: (index + 1) % tabs.length,
-        ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
-      if (target === undefined) return;
-      event.preventDefault();
-      selectTab(tabs[target]);
-      tabs[target].focus();
-    }
-
-    // Group all readings into category panels and start on Vital signs.
-    function showHistory() {
-      // Place the latest dated observation first in each measurement card.
-      historyRows.sort((a, b) => b.stamp - a.stamp);
-      const grouped = new Map();
-      for (const item of historyRows) {
-        const test = classify(item.row);
-        if (!grouped.has(test.key)) grouped.set(test.key, { ...test, items: [] });
-        grouped.get(test.key).items.push(item);
-      }
-      // Keep familiar clinical ordering regardless of which test was performed last.
-      const ordered = [...grouped.values()].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
-      const container = document.getElementById("history");
-      const tabs = element("div", "", "tabs");
-      tabs.setAttribute("role", "tablist");
-      tabs.setAttribute("aria-label", "Result categories");
-      tabs.addEventListener("keydown", navigateTabs);
-      container.append(tabs);
-
-      for (const [index, title] of sections.entries()) {
-        const section = element("section", "");
-        section.id = "category-" + index;
-        section.setAttribute("role", "tabpanel");
-        section.tabIndex = 0;
-        let grid, previousGroup;
-        for (const test of ordered) {
-          if (test.section !== index) continue;
-          if (test.group !== previousGroup) {
-            previousGroup = test.group;
-            if (test.group) section.append(element("h3", test.group));
-            grid = element("div", "", "measurements");
-            section.append(grid);
-          }
-          grid.append(measurementCard(test));
-        }
-        if (!grid) section.append(element("p", "No results recorded in this category.", "card"));
-        const tab = element("button", title);
-        tab.type = "button";
-        tab.id = "tab-" + index;
-        tab.setAttribute("role", "tab");
-        tab.setAttribute("aria-controls", section.id);
-        section.setAttribute("aria-labelledby", tab.id);
-        tab.addEventListener("click", openCategory);
-        tabs.append(tab);
-
-        container.append(section);
-      }
-      selectTab(tabs.firstElementChild);
-      container.hidden = !historyRows.length;
-      document.getElementById("share-count").textContent = historyRows.length;
-    }
-
-    // Keep only test names, values and missing-value reasons for the encrypted summary.
-    // Skip notes, source IDs and external references, including on panel components.
-    function sharedFields(item) {
-      const fields = { code: item.code, dataAbsentReason: item.dataAbsentReason };
-      for (const key of Object.keys(item)) {
-        if (/^value(Quantity|String|Boolean|Integer|CodeableConcept|Range|Ratio|SampledData|Time|DateTime|Period)$/.test(key)) {
-          fields[key] = item[key];
-        }
-      }
-      return fields;
-    }
-
-    // Request every page of observations for the authorized patient for all four tabs.
-
-    async function searchResults(client) {
-      const id = client.patient.id;
-      const query = new URLSearchParams({
-        patient: id, _count: 100
-      });
-      const rows = await client.request("Observation?" + query, { flat: true, pageLimit: 0 });
-
-      for (const row of rows) {
-        if (row.resourceType !== "Observation" || row.status === "entered-in-error") continue;
-        const ref = row.subject?.reference;
-        if (!ref || !("/" + ref.split("/_history/")[0]).endsWith("/Patient/" + id)) continue;
-
-        addReading(row);
-      }
-    }
-
-    // Read observation dates from either source so both views use the same history order.
-    function addReading(row) {
-      const date = row.effectiveDateTime || row.effectivePeriod?.start || row.effectiveInstant || row.issued;
-      const time = Date.parse(date);
-      const stamp = Number.isFinite(time) ? time : -Infinity;
-      historyRows.push({ row, date, stamp });
-
-    }
-
     // Read valueQuantity.unit or its coded equivalent for the label beside the number.
     function unit(quantity) {
       const label = quantity?.unit || quantity?.code || "";
       return label === "mm[Hg]" ? "mmHg" : label;
     }
 
-    // Display Patient demographics from the live record or the decrypted snapshot.
-    function showIdentity(patient) {
-      document.getElementById("name").textContent = formatName(patient);
-      document.getElementById("gender").textContent = patient.gender || missing;
-      document.getElementById("birth").textContent = formatDate(patient.birthDate) || missing;
-      document.getElementById("age").textContent = formatAge(patient.birthDate);
-      statusLine.hidden = true;
-      document.getElementById("record").hidden = false;
+    // Look up a fixed control. Patient data is never used as HTML or as a selector.
+    const $ = id => document.getElementById(id);
+    const screenRoot = $("screen");
+    const historyRows = [];
+    let patient, questions = [], page = 0, category = 2, group, active, dates = [], exact;
+    let reviewed, failure = "", busy = false;
+    const chosen = new Set(), included = new Set(), omitted = new Set();
+
+    // Build a layout or control from text and child nodes.
+    function box(style, ...nodes) {
+      const node = element("div", "", style);
+      node.append(...nodes);
+      return node;
     }
 
-    // Resume SMART sign-in and request Patient first. Show name, gender, birthDate
-    // and age before searching so a failed Observation request leaves identity visible.
-    async function loadRecord() {
-      const params = new URLSearchParams(location.search);
-      const returning = params.has("code") || params.has("error") || params.has("state");
-      let client;
-      try {
-        client = await FHIR.oauth2.ready();
-        signOut.hidden = false;
-        if (!client.patient.id) throw new Error("Missing patient");
-        const patient = await client.patient.read();
-        currentPatient = patient;
-        showIdentity(patient);
-      } catch {
-        statusLine.textContent = returning || client || !window.FHIR
-          ? "We couldn’t open your record. Please try signing in again."
-          : "Sign in to view your sandbox record.";
-        document.getElementById("signed-out").hidden = false;
+    // A native button gives each action a keyboard equivalent.
+    function button(text, action, style = "") {
+      const b = element("button", text, style);
+      b.type = "button";
+      b.onclick = action;
+      return b;
+    }
+
+    // Keep a visible label with every checkbox.
+    function check(text, selected, change) {
+      const input = element("input", "");
+      input.type = "checkbox";
+      input.checked = selected;
+      input.onchange = () => change(input.checked);
+      const label = element("label", "");
+      label.append(input, text);
+      return label;
+    }
+
+    // Open a native modal. Cancel or Escape restores the initiating control.
+    function dialog(title, content, save, commit) {
+      const opener = document.activeElement;
+      const heading = element("h2", title);
+      heading.id = "dialogTitle";
+      const submit = element("button", save);
+      $("form").replaceChildren(heading, content, box("row",
+        button("Cancel", () => $("modal").close(), "link"), submit));
+      $("form").onsubmit = event => {
+        event.preventDefault();
+        if (!commit()) return;
+        $("modal").close();
+        if (opener.isConnected) opener.focus();
+        else focusTitle();
+      };
+      $("modal").showModal();
+    }
+
+    // Move focus to the new screen after navigation or a dialog that rebuilt the page.
+    function focusTitle() {
+      const title = document.querySelector("#screen h1, #report h1");
+      if (title) { title.tabIndex = -1; title.focus(); }
+    }
+
+    // Retain the recorded calendar day and offset. Only complete dates can be plotted.
+    function timing(row) {
+      const event = row.effectiveTiming?.event;
+      const when = row.effectiveDateTime || row.effectiveInstant || row.effectivePeriod?.start ||
+        (event?.length === 1 ? event[0] : "");
+      const raw = when || row.issued || "";
+      const day = raw.split("T")[0];
+      const time = raw.includes("T") ? raw.split("T")[1] : "";
+      const stamp = /^\d{4}-\d\d-\d\d$/.test(day) ? Date.parse(raw) : NaN;
+      const note = !when && raw ? "Issued" : row.effectivePeriod?.start ? "Period start" : "";
+      const end = row.effectivePeriod?.end ? "Period end " + row.effectivePeriod.end : "";
+      return { day, stamp, detail: [note, time, end, row.status !== "final" && row.status].filter(Boolean).join(" · ") };
+    }
+
+    // Separate component values and panel readings. Each link stays with the exact source
+    // observation and component, including two readings taken at the same instant.
+    function readings(row, source) {
+      const parent = classify(row);
+      const items = row.component?.length ? [...row.component] : [];
+      if (!items.length || Object.keys(row).some(k => k.startsWith("value"))) items.push(row);
+      return items.map((item, index) => {
+        const component = item !== row;
+        const test = component ? classify({ code:item.code, category:row.category }) : parent;
+        const bp = [codes.systolic, codes.diastolic].includes(resultCode(item));
+        const section = component && test.section === 3 ? parent.section : test.section;
+        const group = bp ? "Blood pressure" : test.group || parent.group || sections[section];
+        const q = item.valueQuantity;
+        const method = label(row.method);
+        const key = JSON.stringify([section, group, test.key, component ? parent.key : "",
+          row.method?.coding?.map(c => [c.system,c.code]), method, q?.system, q?.code, unit(q), q?.unit]);
+        const suffix = [method, bp && (component ? "panel" : "separate reading"), q && (unit(q) || "unit unavailable")].filter(Boolean);
+        const name = [test.name, ...suffix].join(" · ");
+        const value = String(resultText(item) || (item.valueInteger === 0 ? "0" : missing)) +
+          (q?.value != null && !unit(q) ? " (unit unavailable)" : "");
+        return { row, item, component, key, name, value, section, group, order:test.order,
+          id: JSON.stringify([source, component ? index : null]), ...timing(row) };
+      });
+    }
+
+    // Sort readings once and number same-day repeats without making up times.
+    function arrange(rows) {
+      rows.sort((a,b) => (a.stamp || 0) - (b.stamp || 0));
+      const counts = new Map();
+      for (const r of rows) {
+        const key = JSON.stringify([r.key, r.day]);
+        r.number = (counts.get(key) || 0) + 1;
+        counts.set(key,r.number);
+      }
+      for (const r of rows) {
+        if (counts.get(JSON.stringify([r.key,r.day])) > 1)
+          r.detail = [r.detail, "Reading " + r.number].filter(Boolean).join(" · ");
+      }
+      return rows;
+    }
+
+    // Retrieve all pages for the authorized patient. Reject unrelated or invalidated records.
+    async function searchResults(client) {
+      const id = client.patient.id;
+      const query = new URLSearchParams({ patient:id, _count:100 });
+      const rows = await client.request("Observation?" + query, { flat:true, pageLimit:0 });
+      if (!Array.isArray(rows)) throw new Error("Incomplete search");
+      const seen = new Set();
+      for (const row of rows) {
+        if (row.resourceType !== "Observation" || ["cancelled","entered-in-error"].includes(row.status)) continue;
+        const ref = row.subject?.reference?.split("/_history/")[0];
+        if (!ref || !("/" + ref).endsWith("/Patient/" + id)) continue;
+        const source = row.id || crypto.randomUUID();
+        if (seen.has(source)) continue;
+        seen.add(source);
+        historyRows.push(...readings(row,source));
+      }
+      arrange(historyRows);
+      if (rows.length && !historyRows.length) failure = "No usable results are available for this patient.";
+    }
+
+    // Describe a result consistently in the picker, saved question and provider copy.
+    const dayLabel = day => formatDate(day) || "Date unavailable";
+    const describe = r => [r.name,dayLabel(r.day),r.detail,r.value,rounded(r) && "rounded"].filter(Boolean).join(" · ");
+    // Flag shortened quantity text while keeping the unrounded value in the document.
+    function rounded(r) {
+      const n = r.item.valueQuantity?.value;
+      return n != null && String(n) !== displayNumber(n);
+    }
+
+    // Keep exact dates as columns and distinct method/unit combinations as rows.
+    const unique = list => [...new Set(list)];
+    const daysOf = rows => unique(rows.map(r => r.day)).sort();
+    const testsOf = rows => [...new Map(rows.map(r => [r.key,r])).values()].sort((a,b) => a.order-b.order);
+    const groupRows = () => historyRows.filter(r => r.section === category && r.group === group);
+
+    // Select recent dates or the exact date when following a question.
+    function chooseGroup(section, name, target) {
+      category = section;
+      group = name || historyRows.find(r => r.section === category)?.group;
+      const rows = groupRows();
+      dates = target ? [target.day] : daysOf(rows).slice(-3);
+      active = target?.key || testsOf(rows).find(t => dates.includes(t.day))?.key;
+      exact = target;
+    }
+
+    // Choose up to three columns, with no forced substitution of a nearby date.
+    function chooseDates() {
+      const picked = new Set(dates);
+      const body = box("",element("p","Select one to three dates."));
+      const notice = element("p","");
+      notice.setAttribute("role","alert");
+      for (const day of daysOf(groupRows()).reverse())
+        body.append(check(dayLabel(day),picked.has(day),on => on ? picked.add(day) : picked.delete(day)));
+      body.append(notice);
+      dialog("Choose dates",body,"Apply dates",() => {
+        if (!picked.size || picked.size > 3) {
+          notice.textContent = "Choose between one and three dates.";
+          return false;
+        }
+        dates = [...picked].sort();
+        exact = null;
+        render();
+        return true;
+      });
+    }
+
+    // Only display ranges supplied for this precise reading, never a neighboring observation.
+    function cellReading(r) {
+      const block = box("reading", element("strong",r.value));
+      if (r.detail) block.append(element("small",r.detail));
+      if (rounded(r))
+        block.append(element("small","Rounded for display"));
+      for (const range of r.item.referenceRange || []) {
+        const bounds = [range.low && "Low " + resultText({valueQuantity:range.low}),
+          range.high && "High " + resultText({valueQuantity:range.high}), range.text].filter(Boolean);
+        if (bounds.length) block.append(element("small","Reported range · " + bounds.join(" · ")));
+      }
+      if (r === exact) block.append(element("span","Linked reading","pill"));
+      return block;
+    }
+
+    // Render an accessible table from just the supplied readings, including gaps and repeats.
+    function comparison(rows, columns, interactive = false) {
+      const region = box("scroll");
+      region.tabIndex = 0;
+      region.setAttribute("role","region");
+      region.setAttribute("aria-label","Dated comparison, scroll horizontally for more results");
+      const table = element("table","");
+      const head = table.createTHead().insertRow();
+      for (const text of ["Test", ...columns.map(dayLabel), ...(interactive ? ["Questions"] : [])]) {
+        const th = element("th",text);
+        th.scope = "col";
+        head.append(th);
+      }
+      const body = table.createTBody();
+      for (const test of testsOf(rows)) {
+        const set = rows.filter(r => r.key === test.key && columns.includes(r.day));
+        const tr = body.insertRow();
+        const th = element("th","");
+        th.scope = "row";
+        tr.append(th);
+        if (interactive) {
+          if (active === test.key) tr.className = "selected";
+          const select = button(test.name,() => {
+            active = test.key;
+            exact = null;
+            render();
+            screenRoot.querySelector(".selected button")?.focus({preventScroll:true});
+          },"link");
+          select.setAttribute("aria-pressed",String(active === test.key));
+          th.append(select);
+        } else th.textContent = test.name;
+        for (const date of columns) {
+          const cell = tr.insertCell();
+          const matches = set.filter(r => r.day === date);
+          if (!matches.length) cell.textContent = "—";
+          for (const r of matches) cell.append(cellReading(r));
+        }
+        if (interactive) {
+          const ask = button("+ Ask",() => editQuestion(null,set),"link");
+          ask.disabled = !set.length;
+          ask.setAttribute("aria-label","Ask about " + test.name);
+          tr.insertCell().append(ask);
+        }
+      }
+      region.append(table);
+      return region;
+    }
+
+    // Use SVG attributes for geometry and textContent for untrusted clinical labels.
+    function svgNode(parent, tag, attrs, text = "") {
+      const n = document.createElementNS("http://www.w3.org/2000/svg",tag);
+      for (const [k,v] of Object.entries(attrs)) n.setAttribute(k,v);
+      n.textContent = text;
+      parent.append(n);
+      return n;
+    }
+
+    // Space points by elapsed time. A gap, comparator, unknown unit or duplicate time breaks the line.
+    function trend(set) {
+      const panel = box("card stack",element("h2",set[0]?.name || "Selected test"));
+      const points = set.filter(r => Number.isFinite(r.stamp) && Number.isFinite(r.item.valueQuantity?.value)
+        && !r.item.valueQuantity.comparator && unit(r.item.valueQuantity));
+      if (!points.length) {
+        panel.append(element("p",set.length ? "See the table for results without a plottable date or numeric value." : "No reading on these dates."));
+        return panel;
+      }
+      const region = box("scroll");
+      region.setAttribute("role","region");
+      region.setAttribute("aria-label","Trend chart, scroll for more");
+      region.tabIndex = 0;
+      const svg = svgNode(region,"svg",{viewBox:"0 0 660 215",class:"graph",role:"group","aria-label":set[0].name + ". Select a point to ask. Exact readings in the table below."});
+      const stamps = set.map(r => r.stamp).filter(Number.isFinite);
+      const first = Math.min(...stamps), last = Math.max(...stamps);
+      const values = points.map(r => r.item.valueQuantity.value);
+      const low = Math.min(...values), high = Math.max(...values);
+      const x = r => first === last ? 330 : 78 + 504 * (r.stamp-first)/(last-first);
+      const y = r => high === low ? 95 : 155 - 115*(r.item.valueQuantity.value-low)/(high-low);
+      for (const level of [40,97,155]) svgNode(svg,"path",{d:"M15 "+level+" h630",stroke:"#dedfec"});
+      const labels = [];
+      let previous;
+      for (const day of dates) {
+        const matches = set.filter(r => r.day === day);
+        const single = matches.length === 1 && points.includes(matches[0]) ? matches[0] : null;
+        // Do not draw across an omitted calendar column or an unavailable measurement.
+        if (previous && single && groupRows().some(r => r.key === active && r.day > previous.day && r.day < day)) previous = null;
+        if (previous && single && single.stamp > previous.stamp) {
+          const x1 = x(previous), x2 = x(single);
+          svgNode(svg,"polygon",{points:[x1,155,x1,y(previous),x2,y(single),x2,155].join(" "),fill:"#efecff"});
+          svgNode(svg,"line",{x1,y1:y(previous),x2,y2:y(single),stroke:"#5940ce","stroke-width":3});
+        }
+        previous = single;
+      }
+      for (const [i,r] of points.entries()) {
+        const close = points.some(t => t !== r && Math.abs(x(t)-x(r)) < 118);
+        const overlapping = points.some(t => t !== r && Math.abs(x(t)-x(r)) < 15 && Math.abs(y(t)-y(r)) < 15);
+        const point = svgNode(svg,"g",{class:"dot",tabindex:0,role:"button","aria-label":"Ask about " + describe(r)});
+        svgNode(point,"title",{},describe(r));
+        svgNode(point,"circle",{cx:x(r),cy:y(r),r:13,fill:"transparent"});
+        svgNode(point,"circle",{cx:x(r),cy:y(r),r:6,stroke:"#5940ce","stroke-width":3,fill:"white"});
+        point.onclick = () => editQuestion(null,[r]);
+        point.onkeydown = event => {
+          if (["Enter"," "].includes(event.key)) { event.preventDefault(); point.onclick(); }
+        };
+        if (close) {
+          labels.push(button("Point " + (i+1) + " · " + describe(r),point.onclick,"link"));
+          if (overlapping) {
+            const near = points.filter(t => Math.abs(x(t)-x(r)) < 15 && Math.abs(y(t)-y(r)) < 15);
+            if (near[0] === r) svgNode(svg,"text",{x:x(r),y:y(r)-14,"text-anchor":"middle"},near.length + " readings");
+          } else svgNode(svg,"text",{x:x(r),y:y(r)-14,"text-anchor":"middle"},"#" + (i+1));
+        }
+        else {
+          svgNode(svg,"text",{x:x(r),y:y(r)-14,"text-anchor":"middle","font-weight":700},displayNumber(values[i]));
+          svgNode(svg,"text",{x:x(r),y:196,"text-anchor":"middle"},dayLabel(r.day));
+        }
+      }
+      panel.append(region,...labels,element("small","Select a point to ask. Only dated, exact numeric readings with units are plotted. Values may be rounded."));
+      return panel;
+    }
+
+    // Plain-language notes based on MedlinePlus patient education. Never interpret an individual result.
+    const definitions = [
+      [/LDL|HDL|cholesterol|Triglycerides/i,"LDL carries cholesterol to tissues. HDL carries it back to the liver. Triglycerides are a form of stored fat.","cholesterollevelswhatyouneedtoknow.html"],
+      [/blood pressure/i,"Systolic pressure is measured as the heart beats. Diastolic pressure is measured between beats.","lab-tests/measuring-blood-pressure/"],
+      [/heart rate|respiratory|temperature|oxygen saturation/i,"Heart and respiratory rates count beats and breaths per minute. Oxygen saturation estimates how much oxygen the blood carries. Temperature measures body heat.","vitalsigns.html"],
+      [/height|weight|body mass/i,"BMI compares weight with height. It is a screening measure and does not directly measure body fat.","bodyweight.html"],
+      [/glucose|HbA1c/i,"Glucose is sugar in the blood. HbA1c reflects average blood sugar over roughly three months.","lab-tests/hemoglobin-a1c-hba1c-test/"],
+      [/blood count/i,"A blood count measures cells that carry oxygen, fight infection or help blood clot.","lab-tests/complete-blood-count-cbc/"],
+      [/kidney|liver|electrolytes/i,"Metabolic tests measure substances such as salts, proteins and waste products in blood.","lab-tests/comprehensive-metabolic-panel-cmp/"]
+    ];
+
+    // Show a source link for a matching definition or a general test directory.
+    function definition(test) {
+      const info = element("details","");
+      info.append(element("summary","About this test"));
+      const entry = definitions.find(([pattern]) => pattern.test((test?.name || "") + " " + group));
+      const link = element("a","MedlinePlus · Test information");
+      link.href = "https://medlineplus.gov/" + (entry?.[2] || "lab-tests/");
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      info.append(element("p",entry?.[1] || "No specific definition is available here."),link);
+      return info;
+    }
+
+    // Display the selected group and keep the question invitation tied to this row.
+    function showHistory() {
+      const tabs = box("switch");
+      for (const index of [2,0,1,3]) {
+        const b = button(index === 2 ? "Lab results" : sections[index],() => {
+          chooseGroup(index);
+          render();
+          screenRoot.querySelector(".switch [aria-pressed=true]").focus();
+        });
+        b.setAttribute("aria-pressed",String(category === index));
+        tabs.append(b);
+      }
+      screenRoot.append(box("row",element("h1","Compare my results"),tabs));
+      if (failure || !historyRows.length) {
+        screenRoot.append(box("card",failure || "This sandbox patient has no matching observations."));
         return;
       }
-
-      try {
-        await searchResults(client);
-        showHistory();
-        document.getElementById("sharing").hidden = false;
-        if (!historyRows.length) {
-          message.textContent = "This sandbox patient has no matching observations.";
-          return;
-        }
-
-        message.hidden = true;
-
-      } catch {
-        message.textContent = "We couldn’t load your results. Please try signing in again.";
+      const rows = groupRows();
+      if (!rows.length) {
+        screenRoot.append(box("card","No results recorded in this category."));
+        return;
       }
+      const set = rows.filter(r => r.key === active && dates.includes(r.day));
+      const linked = questions.find(q => q.result && set.includes(q.result));
+      const side = box("dark card stack",
+        box("",element("span",linked?.priority ? "★ Priority" : "Visit question","pill priority")),
+        element("small",linked ? describe(linked.result) : "In your own words"),
+        element("p",linked?.text || "What would you like to ask at your next visit?","words"),
+        box("row",button(linked ? "Edit question" : "Ask a question",() => editQuestion(linked,set),"link"),
+          button("Visit summary →",() => navigate(2))));
+      const chart = trend(set);
+      chart.append(definition(rows.find(r => r.key === active)));
+      const picker = element("select","");
+      picker.setAttribute("aria-label","Change test group");
+      for (const name of unique(historyRows.filter(r => r.section === category).map(r => r.group)))
+        picker.add(new Option(name,name,false,name === group));
+      picker.onchange = () => { chooseGroup(category,picker.value); render(); focusTitle(); };
+      const history = element("details","");
+      history.append(element("summary","All readings in this group (" + rows.length + ")"));
+      for (const r of [...rows].reverse()) {
+        const line = box("row",element("strong",describe(r)),button("View result",() => {
+          chooseGroup(r.section,r.group,r);
+          render();
+          focusTitle();
+        },"link"));
+        history.append(line);
+      }
+      screenRoot.append(box("grid",chart,side),box("card stack",
+        box("row",picker,button("+ General question",() => editQuestion(),"link"),
+          button("Choose dates (" + dates.length + ")",chooseDates)),
+        comparison(rows,dates,true),
+        element("small","Groups are based on test codes, not confirmed reports. — means no result on that date. Times retain their recorded offset. Ranges appear only when supplied. Values may be rounded."),history));
     }
 
+    // Add or edit the patient's words. Reuse the original reading even after changing filters.
+    function editQuestion(question, options = []) {
+      if (question?.result) options = [question.result];
+      const pick = element("select","");
+      pick.id = "reading";
+      for (const [index,r] of options.entries()) pick.add(new Option(describe(r),String(index)));
+      const text = element("textarea","");
+      text.id = "draft";
+      text.required = true;
+      text.maxLength = 1000;
+      text.value = question?.text || "";
+      let priority = question?.priority || false;
+      const body = box("stack");
+      if (options.length) {
+        const label = element("label","Attach this reading");
+        label.htmlFor = pick.id;
+        const detail = element("small",describe(options[0]));
+        pick.onchange = () => detail.textContent = describe(options[pick.selectedIndex]);
+        body.append(label,pick,detail);
+      }
+      const caption = element("label","My words");
+      caption.htmlFor = text.id;
+      body.append(caption,text,check("Mark as priority",priority,on => priority = on),
+        element("small","Synthetic information only. Questions disappear on refresh, sign-out or patient change."));
+      text.oninput = () => text.setCustomValidity("");
+      dialog(question ? "Edit question" : "Add a question",body,"Save question",() => {
+        if (!text.value.trim()) { text.setCustomValidity("Enter your question."); text.reportValidity(); return false; }
+        const item = question || {};
+        Object.assign(item,{ text:text.value.trim(), priority, result:options[pick.selectedIndex] });
+        if (!question) questions.push(item);
+        invalidate();
+        render();
+        return true;
+      });
+    }
+
+    // Put patient priorities first without treating them as clinical urgency.
+    const orderedQuestions = () => [...questions].sort((a,b) => Number(b.priority)-Number(a.priority));
+
+    // Display the optional clinical link separately from the patient's wording.
+    function questionCard(q, provider = false) {
+      const tags = box("row",element("span",provider ? "Patient question" : q.result ? "Linked to a result" : "General question","pill mint"));
+      if (q.priority) tags.prepend(element("span","★ Priority","pill priority"));
+      const card = box("card stack" + (provider ? " dark" : ""),tags,element("p",q.text,"words"));
+      if (q.result) {
+        const detail = box("row",element("small",describe(q.result)));
+        if (!provider) detail.append(button("View result",() => {
+          chooseGroup(q.result.section,q.result.group,q.result);
+          navigate(0);
+        },"link"));
+        card.append(detail);
+      }
+      if (!provider) card.append(box("row",
+        button("Edit",() => editQuestion(q),"link"),
+        button("Remove",() => dialog("Remove question?",element("p",q.text),"Remove",() => {
+          questions = questions.filter(other => other !== q);
+          included.delete(q);
+          omitted.delete(q);
+          invalidate();
+          render();
+          return true;
+        }),"link"),
+        button(q.priority ? "Remove priority" : "Mark as priority",() => {
+          q.priority = !q.priority;
+          invalidate();
+          render();
+          focusTitle();
+        },"link")));
+      return card;
+    }
+
+    // Count only the questions in this active record.
+    function showQuestions() {
+      const list = box("stack");
+      for (const q of orderedQuestions()) list.append(questionCard(q));
+      if (!questions.length) list.append(box("card","No questions yet. Ask from Compare to attach a reading."));
+      screenRoot.append(box("row",element("h1","My questions"),button("+ Add a question",() => editQuestion())),
+        element("p","Keep track of what you want to discuss. Mark the questions you want to ask first."),
+        box("grid",list,box("stack",box("card dark stack",element("h2","Plan your visit"),
+          element("small",questions.length + " saved · " + questions.filter(q => q.priority).length + " marked as priority"),
+          button("Choose what to share →",() => navigate(2))),
+          box("card soft stack",element("h3","Before you sign out"),"Questions stay in this tab’s memory. Refreshing or leaving clears them. Print a reviewed summary to keep a copy."))));
+    }
+
+    // Discard the visible preview and secret link whenever its source changes.
+    function invalidate() {
+      reviewed = null;
+      $("review").hidden = $("shared").hidden = true;
+      $("confirm").checked = false;
+      $("create").disabled = true;
+      $("create").hidden = false;
+      for (const id of ["qr","report","feedback"]) $(id).replaceChildren();
+      for (const id of ["viewer","external"]) $(id).removeAttribute("href");
+    }
+
+    // Show test and date checkboxes. Each dated checkbox controls exactly one reading.
+    function prepare() {
+      screenRoot.append(element("h1","Prepare my visit summary"),
+        element("p","Choose the tests, dates and questions your provider should see. Nothing is selected by default."));
+      const left = box("card stack",element("h2","Results"));
+      const counts = box("dark card stack");
+      const decisions = box("stack");
+      const fields = [];
+      // Refresh counts and require a decision for every missing linked result.
+      function update() {
+        invalidate();
+        for (const {toggle,rows,inputs,dates} of fields) {
+          if (rows.some(r => chosen.has(r))) dates.hidden = false;
+          toggle.checked = !dates.hidden;
+          rows.forEach((r,i) => inputs[i].checked = chosen.has(r));
+        }
+        decisions.replaceChildren();
+        let blocked = false;
+        for (const q of included) {
+          if (!q.result || chosen.has(q.result)) { omitted.delete(q); continue; }
+          const omit = omitted.has(q);
+          if (!omit) blocked = true;
+          decisions.append(box("card soft stack",element("strong","Linked reading excluded"),
+            element("p",q.text),element("p",describe(q.result)),
+            button("Include this reading",() => { chosen.add(q.result); update(); }),
+            button(omit ? "✓ Sharing words only · Undo" : "Share words only",() => {
+              if (omit) omitted.delete(q); else omitted.add(q);
+              update();
+            },"link")));
+        }
+        const preview = button("Preview provider view →",review);
+        preview.disabled = blocked || !(chosen.size || included.size);
+        counts.replaceChildren(element("h2","Included in your summary"),element("small",formatName(patient) + " · Synthetic patient"),
+          "Identity includes name only. Gender, birth date, age and record ID are excluded.",
+          element("p",chosen.size + " readings · " + unique([...chosen].map(r => r.key)).length + " tests · " +
+            daysOf([...chosen]).length + " date groups"),
+          element("p",included.size + " of " + questions.length + " questions"),preview);
+      }
+      for (const section of [2,0,1,3]) {
+        const all = historyRows.filter(r => r.section === section);
+        if (!all.length) continue;
+        const field = element("fieldset","");
+        field.append(element("legend",sections[section]));
+        for (const test of testsOf(all)) {
+          const rows = all.filter(r => r.key === test.key).reverse();
+          const dates = box("soft card",element("small","Check each reading to include it."));
+          dates.setAttribute("role","group");
+          dates.setAttribute("aria-label",test.name);
+          dates.hidden = !rows.some(r => chosen.has(r));
+          const inputs = [];
+          for (const r of rows) {
+            const pick = check([dayLabel(r.day),r.detail,r.value,rounded(r) && "rounded"].filter(Boolean).join(" · "),chosen.has(r),on => {
+              if (on) chosen.add(r); else chosen.delete(r);
+              update();
+              if (!rows.some(item => chosen.has(item))) {
+                toggle.focus();
+                dates.hidden = true;
+              }
+            });
+            inputs.push(pick.firstChild);
+            dates.append(pick);
+          }
+          const enable = check(test.name,!dates.hidden,on => {
+            dates.hidden = !on;
+            if (!on) {
+              for (const r of rows) chosen.delete(r);
+              update();
+            } else inputs[0].focus();
+          });
+          const toggle = enable.firstChild;
+          fields.push({toggle,rows,inputs,dates});
+          field.append(enable,dates);
+        }
+        left.append(field);
+      }
+      if (!fields.length) left.append(element("p",failure || "No results to select."));
+      left.append(element("h2","Patient questions"),element("p","Free text may mention results even if you leave the reading out."));
+      if (!questions.length) left.append(button("Add a question",() => editQuestion(),"link"));
+      for (const q of orderedQuestions()) {
+        left.append(check((q.priority ? "★ Priority · " : "") + q.text,included.has(q),on => {
+          if (on) included.add(q);
+          else { included.delete(q); omitted.delete(q); }
+          update();
+        }));
+      }
+      left.append(decisions);
+      counts.setAttribute("aria-live","polite");
+      screenRoot.append(box("grid",left,box("stack",counts,box("card stack",element("h3","Share after reviewing"),
+        "Only checked items are included. Editing a selection clears the displayed code. Previously created links may still work."))));
+      update();
+    }
+
+    // Copy only simple scalar FHIR fields. Exclude extensions, notes, identifiers and references.
+    function pick(source, names) {
+      const fields = {};
+      for (const key of names.split(" ")) {
+        const value = source?.[key];
+        if (["string","number","boolean"].includes(typeof value)) fields[key] = value;
+      }
+      return fields;
+    }
+
+    // Keep coded meaning without copying metadata from the source record.
+    function cleanConcept(source) {
+      if (!source) return;
+      const result = pick(source,"text");
+      if (source.coding?.length) result.coding = source.coding.map(c => pick(c,"system version code display"));
+      return result;
+    }
+
+    // Preserve exact numeric precision, comparators, value types and the reading's own ranges.
+    const quantity = q => q && pick(q,"value comparator unit system code");
+    // Preserve the supported value types without copying neighboring results.
+    function sharedFields(item) {
+      const result = pick(item,"valueString valueBoolean valueInteger valueTime valueDateTime");
+      for (const key of ["code","valueCodeableConcept","dataAbsentReason"]) result[key] = cleanConcept(item[key]);
+      result.valueQuantity = quantity(item.valueQuantity);
+      if (item.valueRange) result.valueRange = { low:quantity(item.valueRange.low), high:quantity(item.valueRange.high) };
+      if (item.valueRatio) result.valueRatio = { numerator:quantity(item.valueRatio.numerator), denominator:quantity(item.valueRatio.denominator) };
+      if (item.valuePeriod) result.valuePeriod = pick(item.valuePeriod,"start end");
+      if (item.valueSampledData) result.valueSampledData = {
+        ...pick(item.valueSampledData,"period factor lowerLimit upperLimit dimensions data"), origin:quantity(item.valueSampledData.origin)
+      };
+      if (item.referenceRange?.length) result.referenceRange = item.referenceRange.map(range => ({
+        ...pick(range,"text"),low:quantity(range.low),high:quantity(range.high),type:cleanConcept(range.type),
+        appliesTo:range.appliesTo?.map(cleanConcept),
+        age:range.age && { low:quantity(range.age.low), high:quantity(range.age.high) }
+      }));
+      return result;
+    }
+
+    // Create one patient-authored XHTML narrative for each checked question.
+    // Text nodes escape markup. The section focus points only to an explicitly included result.
+    function questionSection(q, author, links) {
+      const title = q.priority ? "Priority patient question" : "Patient question";
+      const div = document.createElementNS("http://www.w3.org/1999/xhtml","div");
+      div.textContent = q.text;
+      const section = { title, author:[author], text:{status:"additional",div:new XMLSerializer().serializeToString(div)} };
+      if (q.result && !omitted.has(q)) {
+        if (!links.has(q.result)) throw new Error("Missing selection");
+        section.focus = links.get(q.result);
+      }
+      return section;
+    }
+
+    // Build the only snapshot used for preview, print, encryption and recipient display.
+    // A component is exported alone inside its parent panel, never with unchecked siblings.
+    function summaryDocument() {
+      const now = new Date().toISOString();
+      const person = {resourceType:"Patient",id:crypto.randomUUID(),name:[{text:formatName(patient)}]};
+      const subject = { reference:"urn:uuid:" + person.id };
+      const observations = [], links = new Map();
+      const grouped = sections.map(() => []);
+      for (const r of historyRows) {
+        if (!chosen.has(r)) continue;
+        const row = r.row;
+        const result = {
+          resourceType:"Observation",id:crypto.randomUUID(),subject,
+          ...pick(row,"status effectiveDateTime effectiveInstant issued"),
+          method:cleanConcept(row.method),category:row.category?.map(cleanConcept),
+          ...(r.component ? { code:cleanConcept(row.code),component:[sharedFields(r.item)] } : sharedFields(r.item))
+        };
+        if (!result.status) result.status = "unknown";
+        if (!result.code) result.code = {text:"Unspecified observation"};
+        if (row.effectiveTiming?.event?.length) result.effectiveTiming = {event:row.effectiveTiming.event.filter(t => typeof t === "string")};
+        if (row.effectivePeriod) result.effectivePeriod = pick(row.effectivePeriod,"start end");
+        const link = {reference:"urn:uuid:" + result.id};
+        links.set(r,link);
+        grouped[r.section].push(link);
+        observations.push(result);
+      }
+      const section = orderedQuestions().filter(q => included.has(q)).map(q => questionSection(q,subject,links));
+      for (const [i,title] of sections.entries()) {
+        if (!grouped[i].length) continue;
+        const code = i === 0 ? concept("8716-3","Vital signs") : i === 2 ? concept("30954-2","Results") :
+          {text:title,coding:[{system:"https://mlh253.github.io/Scan-Compare-Smart-App/sections",
+            code:i === 1 ? "body-measurements" : "other-health-information",display:title}]};
+        section.push({title,code,entry:grouped[i]});
+      }
+      const composition = {resourceType:"Composition",id:crypto.randomUUID(),status:"final",
+        type:concept("60591-5","Patient summary Document"),subject,date:now,author:[subject],
+        title:"Shared visit summary",section};
+      const entry = [composition,person,...observations].map(resource => ({fullUrl:"urn:uuid:" + resource.id,resource}));
+      return JSON.parse(JSON.stringify({resourceType:"Bundle",type:"document",timestamp:now,
+        identifier:{system:"urn:ietf:rfc:3986",value:"urn:uuid:" + crypto.randomUUID()},entry}));
+    }
+
+    // Render only the document, never the patient's working lists. Treat the narrative as text.
+    function showReport(bundle) {
+      const [first,person,...entries] = bundle.entry;
+      const documentData = first.resource;
+      if (bundle.type !== "document" || documentData.resourceType !== "Composition" ||
+          person.resource.resourceType !== "Patient" || !person.fullUrl ||
+          documentData.subject?.reference !== person.fullUrl) throw new Error("Invalid document");
+      const report = $("report");
+      report.replaceChildren(box("row",element("strong",formatName(person.resource)),element("span","Synthetic patient","pill")),
+        element("h1","Shared visit summary"),element("p","Selected by the patient for this visit · " + formatDate(bundle.timestamp)));
+      const rows = [], links = new Map();
+      for (const {resource,fullUrl} of entries) {
+        if (resource.resourceType !== "Observation" || resource.subject?.reference !== person.fullUrl ||
+            ["cancelled","entered-in-error"].includes(resource.status)) throw new Error("Unexpected record");
+        const parts = readings(resource,fullUrl);
+        rows.push(...parts);
+        links.set(fullUrl,parts[0]);
+      }
+      arrange(rows);
+      for (const section of documentData.section) {
+        if (!section.text?.div) continue;
+        if (typeof section.text.div !== "string" || /<!DOCTYPE/i.test(section.text.div)) throw new Error("Invalid question");
+        const xml = new DOMParser().parseFromString(section.text.div,"application/xml");
+        if (xml.documentElement.localName !== "div") throw new Error("Invalid question");
+        const result = links.get(section.focus?.reference);
+        report.append(questionCard({text:xml.documentElement.textContent,result,
+          priority:section.title === "Priority patient question"},true));
+      }
+      for (const [index,title] of sections.entries()) {
+        const categoryRows = rows.filter(r => r.section === index);
+        if (!categoryRows.length) continue;
+        const card = box("card stack",element("h2",title));
+        for (const name of unique(categoryRows.map(r => r.group))) {
+          const subset = categoryRows.filter(r => r.group === name);
+          if (title !== name) card.append(element("h3",name));
+          const days = daysOf(subset);
+          for (let i=0;i<days.length;i+=3) {
+            const cols = days.slice(i,i+3);
+            card.append(comparison(subset.filter(r => cols.includes(r.day)),cols));
+          }
+        }
+        report.append(card);
+      }
+      report.append(element("p","SMART sandbox · Patient-selected results only. Groups are inferred, not confirmed reports. Panels may be partial. — means no selected value. Times retain the source offset. Values may be rounded. Questions are patient wording. No EHR writeback.","muted"));
+      $("review").hidden = false;
+    }
+
+    // Freeze the allowlisted document before showing any print or sharing controls.
+    function review() {
+      invalidate();
+      reviewed = summaryDocument();
+      screenRoot.replaceChildren();
+      $("identity").hidden = true;
+      showReport(reviewed);
+      focusTitle();
+    }
     // Encode bytes for the SMART Health Link and its encrypted file without URL punctuation.
     function base64url(bytes) {
       let binary = "";
       for (const byte of bytes) binary += String.fromCharCode(byte);
       return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
     }
-
-    // Build a local FHIR document from the visible Patient fields and all observation values.
-    // Fresh references keep server IDs, addresses, notes and unrelated results out of the QR summary.
-    function summaryDocument() {
-      const now = new Date().toISOString();
-      const patient = {
-        resourceType: "Patient", id: crypto.randomUUID(),
-        name: [{ text: formatName(currentPatient) }],
-        gender: currentPatient.gender, birthDate: currentPatient.birthDate
-      };
-      const subject = { reference: "urn:uuid:" + patient.id };
-      const observations = [];
-      for (const { row } of historyRows) {
-        const result = {
-          resourceType: "Observation", id: crypto.randomUUID(), status: row.status || "unknown",
-          subject, ...sharedFields(row), category: row.category, issued: row.issued,
-          effectiveDateTime: row.effectiveDateTime, effectivePeriod: row.effectivePeriod,
-          effectiveInstant: row.effectiveInstant, effectiveTiming: row.effectiveTiming
-        };
-        if (row.component?.length) result.component = row.component.map(sharedFields);
-        observations.push(result);
-      }
-      // Use the same category rules for the document sections and the visible tabs.
-      const grouped = [[], [], [], []];
-      for (const obs of observations) {
-        grouped[classify(obs).section].push({ reference: "urn:uuid:" + obs.id });
-      }
-      const summarySections = [];
-      for (const [index, title] of sections.entries()) {
-        if (!grouped[index].length) continue;
-        const code = index === 0 ? concept("8716-3", "Vital signs") :
-          index === 2 ? concept("30954-2", "Results") : {
-            text: title, coding: [{ system: "https://mlh253.github.io/Scan-Compare-Smart-App/sections",
-              code: index === 1 ? "body-measurements" : "other-health-information", display: title }]
-          };
-        summarySections.push({ title, code, entry: grouped[index] });
-      }
-      if (!summarySections.length) summarySections.push({ title: "Results", code: concept("30954-2", "Results"),
-        emptyReason: { coding: [{ system: "http://terminology.hl7.org/CodeSystem/list-empty-reason", code: "unavailable" }] }
-      });
-      const composition = {
-        resourceType: "Composition", id: crypto.randomUUID(), status: "final",
-        type: concept("60591-5", "Patient summary Document"), subject,
-        date: now, author: [subject], title: "My health record", section: summarySections
-      };
-      const entry = [];
-      for (const resource of [composition, patient, ...observations]) {
-        entry.push({ fullUrl: "urn:uuid:" + resource.id, resource });
-      }
-      return { resourceType: "Bundle", type: "document", timestamp: now,
-        identifier: { system: "urn:ietf:rfc:3986", value: "urn:uuid:" + crypto.randomUUID() }, entry };
-    }
-
-    // Label each shared result with its LOINC code so a viewer can identify the test.
+    // Label document sections with LOINC codes for compatible FHIR viewers.
     function concept(code, display) {
       return { text: display, coding: [{ system: "http://loinc.org", code, display }] };
     }
 
     // Encrypt the document locally as compact JWE. Only the QR link contains the random key.
-    async function encryptSummary(keyBytes) {
+    async function encryptSummary(keyBytes, snapshot) {
       const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt"]);
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const encode = new TextEncoder();
@@ -552,7 +1042,7 @@
       })));
       const encrypted = new Uint8Array(await crypto.subtle.encrypt({
         name: "AES-GCM", iv, additionalData: encode.encode(header)
-      }, key, encode.encode(JSON.stringify(summaryDocument()))));
+      }, key, encode.encode(JSON.stringify(snapshot))));
       return [header, "", base64url(iv), base64url(encrypted.slice(0, -16)),
         base64url(encrypted.slice(-16))].join(".");
     }
@@ -560,6 +1050,10 @@
     // On request, reserve a demo manifest and send only ciphertext to its file endpoint.
     // The returned id locates the summary. The management token stays out of the QR code.
     async function createLink() {
+      if (!reviewed || !$("confirm").checked || busy) return;
+      const snapshot = reviewed;
+      busy = true;
+      $("confirm").disabled = true;
       const button = document.getElementById("create");
       const feedback = document.getElementById("feedback");
       button.disabled = true;
@@ -567,17 +1061,19 @@
       try {
         if (typeof qrcode !== "function") throw new Error("QR unavailable");
         const key = crypto.getRandomValues(new Uint8Array(32));
-        const body = await encryptSummary(key);
+        const body = await encryptSummary(key, snapshot);
+        if (reviewed !== snapshot) return;
         const api = "https://api.vaxx.link/api/shl";
         const created = await fetch(api, {
           method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
         });
         if (!created.ok) throw new Error("Link unavailable");
         const { id, managementToken } = await created.json();
-        if (!id || !managementToken) throw new Error("Incomplete link");
+        if (!/^[A-Za-z0-9_-]{43}$/.test(id) || !managementToken) throw new Error("Incomplete link");
         const url = api + "/" + encodeURIComponent(id);
+        if (reviewed !== snapshot) return;
         const upload = await fetch(url + "/file", {
-          method: "POST", body, headers: {
+          method: "POST", redirect:"error", body, headers: {
             "Content-Type": "application/fhir+json", Authorization: "Bearer " + managementToken
           }
         });
@@ -585,9 +1081,12 @@
         const payload = { url, key: base64url(key), label: "Sandbox patient summary" };
         feedback.textContent = "Checking that the encrypted summary opens…";
         const verified = await retrieveSummary(payload, "Sandbox sender verification");
-        if (verified.entry.length !== historyRows.length + 2) throw new Error("Incomplete summary");
-        const link = "https://viewer.tcpdev.org/shlink.html#shlink:/" +
+        if (reviewed !== snapshot) return;
+        if (JSON.stringify(verified) !== JSON.stringify(snapshot)) throw new Error("Incomplete summary");
+        const fragment = "#shlink:/" +
           base64url(new TextEncoder().encode(JSON.stringify(payload)));
+        const link = new URL("index.html?shared=1", location.href).href + fragment;
+        $("external").href = "https://viewer.tcpdev.org/shlink.html" + fragment;
         const qr = qrcode(0, "M");
         qr.addData(link);
         qr.make();
@@ -597,17 +1096,17 @@
         document.getElementById("viewer").href = link;
         document.getElementById("shared").hidden = false;
         button.hidden = true;
-        feedback.textContent = "Open the summary in the SMART Health Card Viewer and choose Save to PDF.";
+        feedback.textContent = "Scan to open the reviewed summary. Use Print summary for a PDF.";
       } catch (error) {
+        if (reviewed !== snapshot) return;
         feedback.textContent = error.publicMessage || "We couldn’t create a QR code. Check your connection and try again.";
         button.disabled = false;
+      } finally {
+        busy = false;
+        $("confirm").disabled = false;
+        button.disabled = !$("confirm").checked;
       }
     }
-
-    let currentPatient;
-    const historyRows = [];
-    document.getElementById("create").onclick = createLink;
-
     // Decode the URL-safe bytes in the link and encrypted file without sending the key.
     function decodeBytes(text) {
       const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
@@ -661,6 +1160,10 @@
       try {
         if (!/^https:\/\/api\.vaxx\.link\/api\/shl\/[A-Za-z0-9_-]{43}$/.test(payload.url) ||
             !/^[A-Za-z0-9_-]{43}$/.test(payload.key)) throw new Error();
+        if (payload.exp != null && (!Number.isFinite(payload.exp) || payload.exp <= Date.now()/1000)) {
+          message = "This link has expired. Ask the sender for a new one.";
+          throw new Error();
+        }
         let file;
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
@@ -690,47 +1193,130 @@
       }
     }
 
-    // Keep previously issued private links readable without forwarding their keys to another site.
-    // Decode the fragment locally and show the shared snapshot without starting OAuth.
+    // Open the encrypted snapshot without initializing SMART or exposing patient controls.
     async function viewSharedRecord() {
-      document.title = "Shared health summary";
-      document.querySelector("h1").textContent = document.title;
+      document.title = "Shared visit summary · CareCompare";
+      $("back").hidden = $("sharing").hidden = true;
+      $("provider").hidden = false;
       statusLine.textContent = "Opening encrypted summary…";
-      let problem = "The link is incomplete. Open the original link or scan the entire QR code.";
       try {
         const fragment = decodeURIComponent(location.hash.slice(1)).trim();
         if (!fragment.startsWith("shlink:/")) throw new Error();
         const payload = JSON.parse(new TextDecoder().decode(decodeBytes(fragment.slice(8))));
-        const bundle = await retrieveSummary(payload, "Sandbox summary viewer");
-        problem = "The summary opened but its records couldn’t be displayed. Please request a new summary.";
-        const patientEntry = bundle.entry[1];
-        if (bundle.type !== "document" || patientEntry.resource.resourceType !== "Patient" ||
-            !patientEntry.fullUrl) throw new Error("Invalid summary");
-        for (const { resource } of bundle.entry) {
-          if (resource.resourceType === "Observation" && resource.subject?.reference === patientEntry.fullUrl &&
-              resource.status !== "entered-in-error") addReading(resource);
-        }
-        showHistory();
-        message.textContent = historyRows.length ? "Shared on " + formatDate(bundle.timestamp) :
-          "No observations were shared.";
-        showIdentity(patientEntry.resource);
+        const bundle = await retrieveSummary(payload,"CareCompare provider");
+        showReport(bundle);
+        statusLine.hidden = true;
       } catch (error) {
-        document.getElementById("record").hidden = true;
-        statusLine.hidden = false;
-        statusLine.textContent = error.publicMessage || problem;
-        const retry = document.getElementById("retry");
-        retry.hidden = false;
-        // Reload the same private link to request a fresh file location.
-        retry.onclick = () => location.reload();
+        $("review").hidden = true;
+        $("report").replaceChildren();
+        statusLine.textContent = error.publicMessage || "Invalid or incomplete summary. Ask for a new code.";
+        $("retry").hidden = false;
       }
     }
 
+    // Rebuild the requested patient view from the current in-memory record.
+    function render() {
+      $("count").textContent = questions.length;
+      $("identity").hidden = false;
+      screenRoot.replaceChildren();
+      [...$("nav").children].forEach((tab,index) => {
+        if (index === page) tab.setAttribute("aria-current","page");
+        else tab.removeAttribute("aria-current");
+      });
+      [showHistory, showQuestions, prepare][page]();
+    }
+
+    // Leave review mode when navigating, while keeping the user's editable choices.
+    function navigate(index) {
+      invalidate();
+      page = index;
+      render();
+      focusTitle();
+    }
+
+    // Forget patient-scoped state on exit, sign-out or a new patient context.
+    function resetRecord() {
+      invalidate();
+      patient = active = exact = group = null;
+      questions = [];
+      historyRows.length = 0;
+      chosen.clear();
+      included.clear();
+      omitted.clear();
+      failure = "";
+      for (const id of ["identity","screen","form","avatar"]) $(id).replaceChildren();
+      $("nav").hidden = $("identity").hidden = $("account").hidden = true;
+    }
+
+    // Resume the existing SMART flow. Show identity before requesting observations.
+    async function loadRecord() {
+      resetRecord();
+      const params = new URLSearchParams(location.search);
+      let client;
+      try {
+        client = await FHIR.oauth2.ready();
+        if (!client.patient.id) throw new Error();
+        const person = await client.patient.read();
+        if (person.id !== client.patient.id) throw new Error();
+        patient = person;
+        const name = formatName(patient);
+        $("avatar").textContent = name.split(/\s+/).slice(0,2).map(word => word[0]).join("").toUpperCase();
+        $("identity").append(element("strong",name),element("span","Synthetic patient · SMART sandbox","pill"),
+          element("span","Gender · " + (patient.gender || missing)),
+          element("span","Born · " + (formatDate(patient.birthDate) || missing)),
+          element("span","Age · " + formatAge(patient.birthDate)));
+        $("identity").hidden = $("account").hidden = false;
+      } catch {
+        statusLine.textContent = client || !window.FHIR || ["code","state","error"].some(key => params.has(key)) ?
+          "We couldn’t open your record. Please sign in again." : "Sign in to compare your sandbox results.";
+        $("signed-out").hidden = false;
+        return;
+      }
+      statusLine.textContent = "Loading results…";
+      try {
+        await searchResults(client);
+      } catch {
+        historyRows.length = 0;
+        failure = "We couldn’t load your results. Please sign in again or check access to observations.";
+      }
+      const initial = historyRows.find(r => r.group === "Cholesterol and lipids") ||
+        historyRows.find(r => r.section === 2) || historyRows[0];
+      chooseGroup(initial?.section ?? 2,initial?.group);
+      const direct = groupRows().find(r => resultCode(r.item) === codes.directLdl && dates.includes(r.day));
+      if (direct) active = direct.key;
+      statusLine.hidden = true;
+      $("nav").hidden = false;
+      page = 0;
+      render();
+    }
+
+    // Print only the visible reviewed document. No new network request is made.
+    $("print").onclick = () => window.print();
+    $("back").onclick = () => navigate(2);
+    $("confirm").onchange = () => $("create").disabled = !$("confirm").checked;
+    $("create").onclick = createLink;
+    $("retry").onclick = () => location.reload();
+    [...$("nav").children].forEach((tab,index) => tab.onclick = () => navigate(index));
+    // Confirm the loss of private drafts before clearing the local SMART session.
+    $("sign-out").onclick = () => dialog("Sign out?",
+      element("p","Your questions and choices will be cleared. Existing shared links may still work."),"Sign out",() => {
+        resetRecord();
+        sessionStorage.clear();
+        location.replace("./");
+        return true;
+      });
+
+    // Prevent a restored browser page from revealing a previous patient's drafts.
+    window.addEventListener("beforeunload",event => {
+      if (questions.length) { event.preventDefault(); event.returnValue = true; }
+    });
+    window.addEventListener("pagehide",resetRecord);
+    window.addEventListener("pageshow",event => { if (event.persisted) location.reload(); });
     if (new URLSearchParams(location.search).has("shared") || location.hash.startsWith("#shlink:/")) {
       viewSharedRecord();
     } else {
       loadRecord();
     }
-
-  </script>
+</script>
 </body>
 </html>

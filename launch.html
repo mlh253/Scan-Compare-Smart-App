@@ -40,9 +40,9 @@
       // into the full GitHub Pages URL before sending it.
       redirectUri: "index.html",
       iss: sandboxIss
-    }).catch(function (error) {
+    }).catch(function () {
       document.querySelector("h1").textContent = "Could not start sign-in";
-      document.getElementById("error").textContent = error.message || String(error);
+      document.getElementById("error").textContent = "Please try again. If the problem continues, check the sandbox connection.";
     });
   </script>
 </body>
