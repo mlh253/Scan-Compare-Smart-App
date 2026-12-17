@@ -629,7 +629,25 @@
       return JSON.parse(decoder.decode(clear));
     }
 
-    // Request only the demo manifest. Show its snapshot in the portal tabs without
+    // Small summaries arrive in embedded. For larger summaries, retrieve the encrypted
+    // file only from this link's demo host and path. Never send the decryption key.
+    async function readSummaryFile(manifest, manifestUrl) {
+      const file = manifest.files?.[0];
+      if (file?.contentType !== "application/fhir+json") throw new Error("Missing summary");
+      if (file.embedded) return file.embedded;
+      const location = new URL(file.location);
+      const base = new URL(manifestUrl);
+      if (location.origin !== base.origin || !location.pathname.startsWith(base.pathname + "/file/")) {
+        throw new Error("Unexpected file address");
+      }
+      const response = await fetch(location, {
+        credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", cache: "no-store"
+      });
+      if (!response.ok) throw new Error("File unavailable");
+      return (await response.text()).trim();
+    }
+
+    // Request the demo manifest. Show its snapshot in the portal tabs without
     // starting OAuth, accessing a signed-in record or offering to share it again.
     async function viewSharedRecord() {
       document.title = "Shared health summary";
@@ -647,7 +665,8 @@
         });
         if (!response.ok) throw new Error("Unavailable summary");
         const manifest = await response.json();
-        const bundle = await unlockFile(manifest.files[0].embedded, payload.key);
+        const file = await readSummaryFile(manifest, payload.url);
+        const bundle = await unlockFile(file, payload.key);
         const patientEntry = bundle.entry[1];
         if (bundle.type !== "document" || patientEntry.resource.resourceType !== "Patient" ||
             !patientEntry.fullUrl) throw new Error("Invalid summary");
