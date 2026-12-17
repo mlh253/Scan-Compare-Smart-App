@@ -39,6 +39,11 @@
       .date { grid-column: 1 / -1; }
       .date:empty { display: none; }
     }
+    details.card { margin-bottom: .6rem; padding-block: .3rem; }
+    summary { cursor: pointer; padding: .8rem 0; font-weight: 600; color: #00665f; }
+    #history ul { margin: 0; padding: 0; list-style: none; }
+    #history li { padding: .9rem 0; border-top: 1px solid #d4e0e4; }
+    #history small { display: block; color: #485e70; margin-bottom: .25rem; }
   </style>
 </head>
 <body>
@@ -69,10 +74,16 @@
           <div id="ldl"><dt>LDL</dt></div>
         </dl>
       </section>
+      <section id="history" hidden aria-labelledby="history-title">
+        <h2 id="history-title">All results</h2>
+        <details class="card" id="vitals"><summary>Vital signs</summary><ul></ul></details>
+        <details class="card" id="labs"><summary>Laboratory results</summary><ul></ul></details>
+        <details class="card" id="other"><summary>Other measurements</summary><ul></ul></details>
+      </section>
       <section id="sharing" hidden aria-labelledby="share-title">
         <h2 id="share-title">SMART Health Link</h2>
         <div class="card">
-          <p><strong>Sandbox patients only.</strong> Creating a QR code uploads an encrypted copy of your identity and available results to the vaxx.link demo service. Anyone with the code or link can read it, even after you sign out.</p>
+          <p><strong>Sandbox patients only.</strong> Creating a QR code uploads an encrypted copy of your identity and your entire observation history (<span id="share-count"></span> records), including older and potentially sensitive results, to the vaxx.link demo service. Anyone with the code or link can read it, even after you sign out.</p>
           <button type="button" id="create">Create QR code</button>
           <p id="feedback" role="status"></p>
           <div id="shared" hidden>
@@ -143,28 +154,113 @@
       }
     }
 
+    // Read a FHIR label from text or coding so even unfamiliar tests have a name.
+    function label(concept) {
+      const coding = concept?.coding?.[0];
+      return concept?.text || coding?.display || coding?.code || "";
+    }
+
+    // Read the observation or component's value field, including zero and negative answers.
+    function resultText(item) {
+      const q = item.valueQuantity;
+      if (q?.value != null) return ((q.comparator || "") + q.value + " " + unit(q)).trim();
+      if (item.valueBoolean != null) return item.valueBoolean ? "Yes" : "No";
+      if (item.valueCodeableConcept) return label(item.valueCodeableConcept);
+      if (item.valueRange) {
+        const { low, high } = item.valueRange;
+        return [resultText({ valueQuantity: low }), resultText({ valueQuantity: high })].join(" – ");
+      }
+      if (item.valueRatio) {
+        const { numerator, denominator } = item.valueRatio;
+        return resultText({ valueQuantity: numerator }) + " / " + resultText({ valueQuantity: denominator });
+      }
+      if (item.valuePeriod) return [item.valuePeriod.start, item.valuePeriod.end].filter(Boolean).join(" – ");
+      if (item.valueSampledData) return item.valueSampledData.data || "Sampled data";
+      return item.valueString ?? item.valueInteger ?? item.valueTime ?? item.valueDateTime ??
+        (label(item.dataAbsentReason) || (item.component?.length ? "" : missing));
+    }
+
+    // Read category codes to group each result once. Recognize common uncategorized vital signs.
+    function groupFor(row) {
+      for (const category of row.category || []) {
+        for (const coding of category.coding || []) {
+          if (coding.code === "vital-signs") return "vitals";
+          if (coding.code === "laboratory") return "labs";
+        }
+      }
+      const code = resultCode(row);
+      if ([codes.hdl, codes.ldl, codes.directLdl].includes(code)) return "labs";
+      return code ? "vitals" : "other";
+    }
+
+    // Show every dated reading newest first, with component labels under each panel.
+    function showHistory() {
+      const groups = { vitals: "Vital signs", labs: "Laboratory results", other: "Other measurements" };
+      for (const item of historyRows) {
+        const { row, date } = item;
+        const card = document.createElement("li");
+        const title = document.createElement("strong");
+        title.textContent = label(row.code) || "Unnamed observation";
+        const detail = document.createElement("small");
+        detail.textContent = [formatDate(date) || "Date unavailable", row.status !== "final" && row.status]
+          .filter(Boolean).join(" · ");
+        card.append(title, detail);
+        for (const part of [row, ...(row.component || [])]) {
+          const text = resultText(part);
+          if (text === "") continue;
+          const line = document.createElement("p");
+          line.textContent = part === row ? text : (label(part.code) || "Component") + ": " + text;
+          card.append(line);
+        }
+        document.querySelector("#" + groupFor(row) + " ul").append(card);
+      }
+      for (const [id, name] of Object.entries(groups)) {
+        const group = document.getElementById(id);
+        const count = group.querySelector("ul").childElementCount;
+        group.querySelector("summary").textContent = name + " (" + count + ")";
+        group.hidden = !count;
+      }
+      document.getElementById("history").hidden = !historyRows.length;
+      document.getElementById("share-count").textContent = historyRows.length;
+    }
+
+    // Keep only test names, values and missing-value reasons for the encrypted summary.
+    // Skip notes, source IDs and external references, including on panel components.
+    function sharedFields(item) {
+      const fields = { code: item.code, dataAbsentReason: item.dataAbsentReason };
+      for (const key of Object.keys(item)) {
+        if (/^value(Quantity|String|Boolean|Integer|CodeableConcept|Range|Ratio|SampledData|Time|DateTime|Period)$/.test(key)) {
+          fields[key] = item[key];
+        }
+      }
+      return fields;
+    }
+
     // Search all Observation pages for client.patient.id. Keep the newest reading per
     // code by effectiveDateTime or issued, so an older page cannot hide a recent result.
     async function searchResults(client) {
       const id = client.patient.id;
       const query = new URLSearchParams({
-        patient: id, code: Object.values(codes).join(",")
+        patient: id, _count: 100
       });
       const rows = await client.request("Observation?" + query, { flat: true, pageLimit: 0 });
       const latest = new Map();
       for (const row of rows) {
         if (row.resourceType !== "Observation" || row.status === "entered-in-error") continue;
         const ref = row.subject?.reference;
-        if (ref && !("/" + ref.split("/_history/")[0]).endsWith("/Patient/" + id)) continue;
+        if (!ref || !("/" + ref.split("/_history/")[0]).endsWith("/Patient/" + id)) continue;
         const code = resultCode(row);
-        if (!code) continue;
-        const date = row.effectiveDateTime || row.issued;
+        const date = row.effectiveDateTime || row.effectivePeriod?.start || row.effectiveInstant || row.issued;
         const time = Date.parse(date);
         const stamp = Number.isFinite(time) ? time : -Infinity;
+        historyRows.push({ row, date, stamp });
+        if (!code) continue;
         if (!latest.has(code) || stamp > latest.get(code).stamp) {
           latest.set(code, { row, date, stamp, code });
         }
       }
+      // Sort by the recorded date and leave undated rows at the end.
+      historyRows.sort((a, b) => b.stamp - a.stamp);
       return latest;
     }
 
@@ -176,8 +272,7 @@
 
     // Display a local quantity and date. Missing values get a text label, including
     // when a newer reading has no value. A numeric zero is still a result.
-    function showRow(id, quantity, date, status, code, parts) {
-      readings.push({ id, quantity, date, status, code, parts });
+    function showRow(id, quantity, date) {
       const value = document.createElement("dd");
       value.textContent = quantity?.value == null ? missing :
         ((quantity.comparator || "") + quantity.value + " " + unit(quantity)).trim();
@@ -191,9 +286,8 @@
     // a measurement time and compatible units to appear as one systolic/diastolic pair.
     function showPressure(latest) {
       const panel = latest.get(codes.panel) || latest.get(codes.alternatePanel);
-      let panelCode = panel?.code;
       let date = panel?.date;
-      let top, bottom, status = panel?.row.status;
+      let top, bottom;
       for (const part of panel?.row.component || []) {
         if (resultCode(part) === codes.systolic) top = part.valueQuantity;
         if (resultCode(part) === codes.diastolic) bottom = part.valueQuantity;
@@ -205,15 +299,13 @@
           top = high.row.valueQuantity;
           bottom = low.row.valueQuantity;
           date = high.date;
-          panelCode = codes.panel;
-          status = high.row.status === low.row.status ? high.row.status : "unknown";
         }
       }
       const compatible = !unit(top) || !unit(bottom) || unit(top) === unit(bottom);
       const pair = compatible && top?.value != null && bottom?.value != null
         ? { value: top.value + "/" + bottom.value, unit: unit(top) || unit(bottom) }
         : null;
-      showRow("pressure", pair, date, status, panelCode, [top, bottom]);
+      showRow("pressure", pair, date);
     }
 
     // Resume SMART sign-in and request Patient first. Show name, gender, birthDate
@@ -244,8 +336,9 @@
 
       try {
         const latest = await searchResults(client);
+        showHistory();
         document.getElementById("sharing").hidden = false;
-        if (!latest.size) {
+        if (!historyRows.length) {
           message.textContent = "This sandbox patient has no matching observations.";
           return;
         }
@@ -256,7 +349,7 @@
             const direct = latest.get(codes.directLdl);
             if (direct && (!result || direct.stamp > result.stamp)) result = direct;
           }
-          showRow(id, result?.row.valueQuantity, result?.date, result?.row.status, result?.code);
+          showRow(id, result?.row.valueQuantity, result?.date);
         }
         showPressure(latest);
         message.hidden = true;
@@ -273,7 +366,7 @@
       return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
     }
 
-    // Build a local FHIR document from the visible Patient fields and selected quantities.
+    // Build a local FHIR document from the visible Patient fields and all observation values.
     // Fresh references keep server IDs, addresses, notes and unrelated results out of the QR summary.
     function summaryDocument() {
       const now = new Date().toISOString();
@@ -284,23 +377,17 @@
       };
       const subject = { reference: "urn:uuid:" + patient.id };
       const observations = [];
-      for (const reading of readings) {
-        const { id, quantity, date, parts } = reading;
-        if (quantity?.value == null) continue;
+      for (const { row } of historyRows) {
         const result = {
-          resourceType: "Observation", id: crypto.randomUUID(), status: reading.status || "unknown",
-          subject, effectiveDateTime: date,
-          code: concept(reading.code, document.querySelector("#" + id + " dt").textContent)
+          resourceType: "Observation", id: crypto.randomUUID(), status: row.status || "unknown",
+          subject, ...sharedFields(row), category: row.category, issued: row.issued,
+          effectiveDateTime: row.effectiveDateTime, effectivePeriod: row.effectivePeriod,
+          effectiveInstant: row.effectiveInstant, effectiveTiming: row.effectiveTiming
         };
-        if (parts) {
-          result.component = [
-            { code: concept(codes.systolic, "Systolic blood pressure"), valueQuantity: measurement(parts[0]) },
-            { code: concept(codes.diastolic, "Diastolic blood pressure"), valueQuantity: measurement(parts[1]) }
-          ];
-        } else result.valueQuantity = measurement(quantity);
+        if (row.component?.length) result.component = row.component.map(sharedFields);
         observations.push(result);
       }
-      const section = { title: "Recent results", code: concept("30954-2", "Results") };
+      const section = { title: "All results", code: concept("30954-2", "Results") };
       if (observations.length) {
         section.entry = [];
         for (const obs of observations) section.entry.push({ reference: "urn:uuid:" + obs.id });
@@ -323,11 +410,6 @@
     // Label each shared result with its LOINC code so a viewer can identify the test.
     function concept(code, display) {
       return { text: display, coding: [{ system: "http://loinc.org", code, display }] };
-    }
-
-    // Copy only the number, comparison sign and unit fields from valueQuantity.
-    function measurement({ value, comparator, unit, system, code }) {
-      return { value, comparator, unit, system, code };
     }
 
     // Encrypt the document locally as compact JWE. Only the QR link contains the random key.
@@ -390,7 +472,7 @@
     }
 
     let currentPatient;
-    const readings = [];
+    const historyRows = [];
     document.getElementById("create").onclick = createLink;
 
     loadRecord();
