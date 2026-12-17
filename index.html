@@ -1095,22 +1095,76 @@
       return result;
     }
 
+    // Render the same read-only trend locally for viewers that only show FHIR narrative.
+    // Only the chart's own geometry and labels are drawn. No image service sees the data.
+    function narrativeGraph(rows) {
+      const panel = trend(rows);
+      if (!panel) return null;
+      const svg = panel.querySelector("svg");
+      const canvas = document.createElement("canvas");
+      canvas.width = 1320;
+      canvas.height = 520;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(2,2);
+      ctx.fillStyle = "white";
+      ctx.fillRect(0,0,660,260);
+      ctx.fillStyle = "#202043";
+      ctx.font = "bold 18px sans-serif";
+      ctx.fillText(rows[0].name,15,25,630);
+      ctx.translate(0,34);
+      for (const node of svg.querySelectorAll("path,polygon,line,circle,text")) {
+        const attr = name => node.getAttribute(name);
+        const number = name => Number(attr(name));
+        if (node.localName === "text") {
+          ctx.fillStyle = "#202043";
+          ctx.textAlign = "center";
+          ctx.font = "16px sans-serif";
+          ctx.fillText(node.textContent,number("x"),number("y"));
+          continue;
+        }
+        const path = new Path2D(attr("d") || "");
+        if (node.localName === "polygon") path.addPath(new Path2D("M" + attr("points") + "Z"));
+        if (node.localName === "line") {
+          path.moveTo(number("x1"),number("y1"));
+          path.lineTo(number("x2"),number("y2"));
+        }
+        if (node.localName === "circle") path.arc(number("cx"),number("cy"),number("r"),0,2*Math.PI);
+        if (attr("fill")) {
+          ctx.fillStyle = attr("fill");
+          ctx.fill(path);
+        }
+        if (attr("stroke")) {
+          ctx.strokeStyle = attr("stroke");
+          ctx.lineWidth = number("stroke-width") || 1;
+          ctx.stroke(path);
+        }
+      }
+      const image = document.createElementNS("http://www.w3.org/1999/xhtml","img");
+      image.setAttribute("alt",rows.map(contextLine).join(" · "));
+      image.setAttribute("style","display:block;width:100%;max-width:660px;height:auto");
+      image.setAttribute("src",canvas.toDataURL("image/png"));
+      return image;
+    }
+
     // Create one patient-authored XHTML narrative for each checked question.
     // Single questions use focus. Trends reference checked document entries only.
     function questionSection(q, author, links) {
       const title = q.priority ? "Priority patient question" : "Patient question";
       const div = document.createElementNS("http://www.w3.org/1999/xhtml","div");
       div.textContent = q.text;
-      const section = { title, author:[author], text:{status:"additional",div:new XMLSerializer().serializeToString(div)} };
+      const section = { title, author:[author] };
       if (q.trend && !omitted.has(q)) {
         section.entry = q.trend.map(r => {
           if (!links.has(r)) throw new Error("Missing trend selection");
           return links.get(r);
         });
+        const image = narrativeGraph(q.trend);
+        if (image) div.append(image);
       } else if (q.result && !omitted.has(q)) {
         if (!links.has(q.result)) throw new Error("Missing selection");
         section.focus = links.get(q.result);
       }
+      section.text = {status:"additional",div:new XMLSerializer().serializeToString(div)};
       return section;
     }
 
