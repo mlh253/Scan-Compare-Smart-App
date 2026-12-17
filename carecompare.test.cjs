@@ -168,6 +168,7 @@ async function checkTrends(browser) {
   await click("Preview provider view →");
   assert.equal(await p.locator("#report .graph").count(),0);
   assert.equal(await p.evaluate(()=>reviewed.entry.length),2);
+  assert(!await p.evaluate(()=>JSON.stringify(reviewed).includes("data:image/png")));
   assert(!(await p.innerText("#report")).includes("LDL"));
   await click("← Edit selection");
   await click("Include linked readings");
@@ -179,6 +180,16 @@ async function checkTrends(browser) {
   assert.equal(await p.locator("#report .reading").count(),2);
   assert.equal(await p.locator("#report .dot[role=button]").count(),0);
   const serialized = await p.evaluate(()=>JSON.stringify(reviewed));
+  const chart = await p.evaluate(async () => {
+    const section = reviewed.entry[0].resource.section.find(s => s.title.includes("question"));
+    const img = new DOMParser().parseFromString(section.text.div,"application/xhtml+xml").querySelector("img");
+    const decoded = new Image();
+    decoded.src = img.getAttribute("src");
+    await decoded.decode();
+    return [decoded.naturalWidth, decoded.naturalHeight, img.getAttribute("alt")];
+  });
+  assert.deepEqual(chart.slice(0,2),[1320,520]);
+  assert(chart[2].includes("55 mg/dL") && chart[2].includes("0 mg/dL"),chart[2]);
   assert(!serialized.includes("427.12") && !serialized.includes("81.34567"));
   await p.check("#confirm");
   await click("Create QR code");
@@ -268,6 +279,7 @@ async function checkTrends(browser) {
     assert.equal(await p.locator("#report .graph").count(),0);
     const serialized = await p.evaluate(()=>JSON.stringify(reviewed));
     verify(serialized);
+    assert(!serialized.includes("data:image/png"));
     assert(serialized.includes("81.34567"));
     verify(await p.innerText("#report"));
     const pdf = await p.pdf({format:"A4"});
