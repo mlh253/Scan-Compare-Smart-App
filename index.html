@@ -39,7 +39,17 @@
       .date { grid-column: 1 / -1; }
       .date:empty { display: none; }
     }
-    details.card { margin-bottom: .6rem; padding-block: .3rem; }
+    .measurements { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap: .9rem; align-items: start; }
+    .measurement { padding: 1rem 1.2rem; box-shadow: 0 3px 8px #12384308; }
+    .measurement h4 { margin: 0 0 .35rem; font-size: 1.05rem; }
+    .reading { font-weight: 650; font-size: 1.25rem; margin: .3rem 0; font-variant-numeric: tabular-nums; }
+    .change { color: #41586b; font-size: .9rem; margin-bottom: .5rem; }
+    .jump { gap: .5rem; }
+    .jump a { border-radius: .7rem; background: #dfefed; padding: .65rem .8rem; font-size: .94rem; }
+    #history h3 { font-size: 1rem; color: #395465; margin: 1.3rem 0 .6rem; }
+    #history section { scroll-margin-top: 1rem; }
+    .measurement details { border-top: 1px solid #d4e0e4; margin-bottom: -.65rem; }
+    .measurement summary { font-size: .95rem; }
     summary { cursor: pointer; padding: .8rem 0; font-weight: 600; color: #00665f; }
     #history ul { margin: 0; padding: 0; list-style: none; }
     #history li { padding: .9rem 0; border-top: 1px solid #d4e0e4; }
@@ -76,9 +86,6 @@
       </section>
       <section id="history" hidden aria-labelledby="history-title">
         <h2 id="history-title">All results</h2>
-        <details class="card" id="vitals"><summary>Vital signs</summary><ul></ul></details>
-        <details class="card" id="labs"><summary>Laboratory results</summary><ul></ul></details>
-        <details class="card" id="other"><summary>Other measurements</summary><ul></ul></details>
       </section>
       <section id="sharing" hidden aria-labelledby="share-title">
         <h2 id="share-title">SMART Health Link</h2>
@@ -163,7 +170,7 @@
     // Read the observation or component's value field, including zero and negative answers.
     function resultText(item) {
       const q = item.valueQuantity;
-      if (q?.value != null) return ((q.comparator || "") + q.value + " " + unit(q)).trim();
+      if (q?.value != null) return ((q.comparator || "") + displayNumber(q.value) + " " + unit(q)).trim();
       if (item.valueBoolean != null) return item.valueBoolean ? "Yes" : "No";
       if (item.valueCodeableConcept) return label(item.valueCodeableConcept);
       if (item.valueRange) {
@@ -180,47 +187,174 @@
         (label(item.dataAbsentReason) || (item.component?.length ? "" : missing));
     }
 
-    // Read category codes to group each result once. Recognize common uncategorized vital signs.
-    function groupFor(row) {
-      for (const category of row.category || []) {
-        for (const coding of category.coding || []) {
-          if (coding.code === "vital-signs") return "vitals";
-          if (coding.code === "laboratory") return "labs";
-        }
+    // Match common LOINC codes to patient-friendly names and clinical sections.
+    const sections = ["Vital signs", "Body measurements", "Laboratory results", "Other health information"];
+    const catalog = [
+      [0, "", "85354-9 Blood pressure", "55284-4 Blood pressure", "8480-6 Systolic blood pressure",
+        "8462-4 Diastolic blood pressure", "8867-4 Heart rate", "9279-1 Respiratory rate",
+        "8310-5 Temperature", "8331-1 Oral temperature", "2708-6 Oxygen saturation", "59408-5 Oxygen saturation"],
+      [1, "", "8302-2 Height", "29463-7 Weight", "3141-9 Weight", "39156-5 Body mass index (BMI)",
+        "9843-4 Head circumference", "8280-0 Waist circumference"],
+      [2, "Cholesterol and lipids", "2093-3 Total cholesterol", "2085-9 HDL", "13457-7 LDL (calculated)",
+        "18262-6 LDL (direct)", "2089-1 LDL", "2571-8 Triglycerides"],
+      [2, "Blood sugar", "2345-7 Glucose", "2339-0 Blood glucose", "4548-4 HbA1c", "1558-6 Fasting glucose"],
+      [2, "Complete blood count", "6690-2 White blood cells", "789-8 Red blood cells", "718-7 Hemoglobin",
+        "4544-3 Hematocrit", "777-3 Platelets", "21000-5 Red cell distribution width", "788-0 Red cell distribution width",
+        "786-4 MCHC", "787-2 MCV", "785-6 MCH", "32623-1 Mean platelet volume", "32207-3 Platelet distribution width"],
+      [2, "Kidney function", "2160-0 Creatinine", "3094-0 Blood urea nitrogen", "33914-3 eGFR", "98979-8 eGFR"],
+      [2, "Liver function", "1742-6 ALT", "1920-8 AST", "1975-2 Total bilirubin", "6768-6 Alkaline phosphatase", "1751-7 Albumin"],
+      [2, "Electrolytes", "2951-2 Sodium", "2823-3 Potassium", "2075-0 Chloride", "2028-9 Total carbon dioxide", "17861-6 Calcium"],
+      [3, "Lifestyle", "72166-2 Smoking status"],
+      [3, "Screenings and assessments", "72514-3 Pain score", "72106-8 Cognitive screening (MMSE)", "44261-6 Depression screening (PHQ-9)"]
+    ];
+    const tests = new Map();
+    for (const [section, group, ...entries] of catalog) {
+      for (const entry of entries) {
+        const [code, ...words] = entry.split(" ");
+        tests.set(code, { section, group, name: words.join(" "), order: tests.size });
       }
-      const code = resultCode(row);
-      if ([codes.hdl, codes.ldl, codes.directLdl].includes(code)) return "labs";
-      return code ? "vitals" : "other";
     }
 
-    // Show every dated reading newest first, with component labels under each panel.
-    function showHistory() {
-      const groups = { vitals: "Vital signs", labs: "Laboratory results", other: "Other measurements" };
-      for (const item of historyRows) {
-        const { row, date } = item;
-        const card = document.createElement("li");
-        const title = document.createElement("strong");
-        title.textContent = label(row.code) || "Unnamed observation";
-        const detail = document.createElement("small");
-        detail.textContent = [formatDate(date) || "Date unavailable", row.status !== "final" && row.status]
-          .filter(Boolean).join(" · ");
-        card.append(title, detail);
-        for (const part of [row, ...(row.component || [])]) {
-          const text = resultText(part);
-          if (text === "") continue;
-          const line = document.createElement("p");
-          line.textContent = part === row ? text : (label(part.code) || "Component") + ": " + text;
-          card.append(line);
+    // Use the test code first, then the FHIR category for tests outside the list.
+    function classify(row) {
+      for (const c of row.code?.coding || []) {
+        if ((!c.system || c.system === "http://loinc.org") && tests.has(c.code)) {
+          const test = tests.get(c.code);
+          return { ...test, key: test.name === "Blood pressure" ? "pressure" : c.code };
         }
-        document.querySelector("#" + groupFor(row) + " ul").append(card);
       }
-      for (const [id, name] of Object.entries(groups)) {
-        const group = document.getElementById(id);
-        const count = group.querySelector("ul").childElementCount;
-        group.querySelector("summary").textContent = name + " (" + count + ")";
-        group.hidden = !count;
+      const categories = [];
+      for (const cat of row.category || []) {
+        for (const c of cat.coding || []) categories.push(c.code);
       }
-      document.getElementById("history").hidden = !historyRows.length;
+      const section = categories.includes("laboratory") ? 2 : categories.includes("vital-signs") ? 0 : 3;
+      const group = section === 2 ? "Other laboratory tests" : section === 3 ? "Other observations" : "";
+      const name = label(row.code) || "Unnamed observation";
+      const c = row.code?.coding?.[0];
+      return { section, group, name, key: JSON.stringify([section, c?.system, c?.code || name]), order: Infinity };
+    }
+
+    // Format very long sandbox decimals for display only. Keep small values and QR data intact.
+    function displayNumber(value) {
+      return typeof value === "number" && Math.abs(value) >= 1 ? String(Number(value.toFixed(2))) :
+        typeof value === "number" ? String(Number(value.toPrecision(4))) : String(value);
+    }
+
+    // Read the two panel components together or show every labeled part of another panel.
+    function cardValue(row) {
+      if (!row.component?.length) return resultText(row);
+      let high, low;
+      const parts = [];
+      if (resultText(row) !== "") parts.push(resultText(row));
+      for (const part of row.component) {
+        if (resultCode(part) === codes.systolic) high = part.valueQuantity;
+        if (resultCode(part) === codes.diastolic) low = part.valueQuantity;
+        parts.push((label(part.code) || "Component") + ": " + resultText(part));
+      }
+      if (parts.length === 2 && high?.value != null && low?.value != null && unit(high) === unit(low)) {
+        return displayNumber(high.value) + "/" + displayNumber(low.value) + " " + unit(high);
+      }
+      return parts.join(" · ");
+    }
+
+    // Create portal elements using plain text so record labels never become HTML.
+    function element(tag, text, style) {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      if (style) node.className = style;
+      return node;
+    }
+
+    // Compare the two latest dated numbers only when their units match.
+    // A direction describes change, without implying a clinical judgment.
+    function trend(items) {
+      const [current, previous] = items;
+      if (!previous || !Number.isFinite(previous.stamp) || current.stamp === previous.stamp) return "";
+      const changes = [];
+      for (const part of current.row.component || [current.row]) {
+        let prior = previous.row;
+        if (part !== current.row) {
+          const code = resultCode(part);
+          if (![codes.systolic, codes.diastolic].includes(code)) continue;
+          for (const candidate of previous.row.component || []) {
+            if (resultCode(candidate) === code) prior = candidate;
+          }
+        }
+        const a = part.valueQuantity, b = prior.valueQuantity;
+        if (!Number.isFinite(a?.value) || !Number.isFinite(b?.value) || a.comparator || b.comparator ||
+            !unit(a) || unit(a) !== unit(b)) continue;
+        const delta = a.value - b.value;
+        const prefix = part === current.row ? "" : resultCode(part) === codes.systolic ? "Systolic " : "Diastolic ";
+        changes.push(prefix + (delta === 0 ? "Unchanged" :
+          (delta > 0 ? "↑ Up " : "↓ Down ") + Number(Math.abs(delta).toPrecision(3)) + " " + unit(a)));
+      }
+      return changes.join(" · ");
+    }
+
+    // Show the latest value, change from the previous reading and a dated history.
+    function measurementCard(test) {
+      const { items, name } = test;
+      const card = element("article", "", "card measurement");
+      card.append(element("h4", name));
+      const list = element("ul", "");
+      for (const { row, date } of items) {
+        const detail = [formatDate(date) || "Date unavailable", row.status !== "final" && row.status].filter(Boolean).join(" · ");
+        const line = element("li", "");
+        line.append(element("small", detail), element("p", cardValue(row)));
+        list.append(line);
+      }
+      const latest = list.firstChild;
+      latest.lastChild.className = "reading";
+      const current = element("div", "");
+      current.append(...latest.childNodes);
+      latest.remove();
+      card.append(current);
+      const change = trend(items);
+      if (change) card.append(element("p", change + " vs. previous", "change"));
+      if (items.length > 1) {
+        const details = element("details", "");
+        details.append(element("summary", "View history (" + (items.length - 1) + ")"), list);
+        card.append(details);
+      }
+      return card;
+    }
+
+    // Group the sorted observations into cards while retaining every original row for sharing.
+    function showHistory() {
+      const grouped = new Map();
+      for (const item of historyRows) {
+        const test = classify(item.row);
+        if (!grouped.has(test.key)) grouped.set(test.key, { ...test, items: [] });
+        grouped.get(test.key).items.push(item);
+      }
+      // Keep familiar clinical ordering regardless of which test was performed last.
+      const ordered = [...grouped.values()].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+      const container = document.getElementById("history");
+      const links = element("nav", "", "jump");
+      links.setAttribute("aria-label", "Result categories");
+      container.append(links);
+      for (const [index, title] of sections.entries()) {
+        const section = element("section", "");
+        section.id = "category-" + index;
+        section.append(element("h2", title));
+        let grid, previousGroup;
+        for (const test of ordered) {
+          if (test.section !== index) continue;
+          if (test.group !== previousGroup) {
+            previousGroup = test.group;
+            if (test.group) section.append(element("h3", test.group));
+            grid = element("div", "", "measurements");
+            section.append(grid);
+          }
+          grid.append(measurementCard(test));
+        }
+        if (!grid) continue;
+        const link = element("a", title);
+        link.href = "#" + section.id;
+        links.append(link);
+        container.append(section);
+      }
+      container.hidden = !historyRows.length;
       document.getElementById("share-count").textContent = historyRows.length;
     }
 
@@ -275,7 +409,7 @@
     function showRow(id, quantity, date) {
       const value = document.createElement("dd");
       value.textContent = quantity?.value == null ? missing :
-        ((quantity.comparator || "") + quantity.value + " " + unit(quantity)).trim();
+        ((quantity.comparator || "") + displayNumber(quantity.value) + " " + unit(quantity)).trim();
       const when = document.createElement("dd");
       when.className = "date";
       when.textContent = formatDate(date);
@@ -303,7 +437,7 @@
       }
       const compatible = !unit(top) || !unit(bottom) || unit(top) === unit(bottom);
       const pair = compatible && top?.value != null && bottom?.value != null
-        ? { value: top.value + "/" + bottom.value, unit: unit(top) || unit(bottom) }
+        ? { value: displayNumber(top.value) + "/" + displayNumber(bottom.value), unit: unit(top) || unit(bottom) }
         : null;
       showRow("pressure", pair, date);
     }
