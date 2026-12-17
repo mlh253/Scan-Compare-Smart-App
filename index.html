@@ -78,7 +78,7 @@
       <section id="sharing" hidden aria-labelledby="share-title">
         <h2 id="share-title">SMART Health Link</h2>
         <div class="card">
-          <p><strong>Sandbox patients only.</strong> Creating a QR code uploads an encrypted copy of your identity and your entire observation history (<span id="share-count"></span> records), including older and potentially sensitive results, to the vaxx.link demo service. Anyone with the code or link can read it, even after you sign out.</p>
+          <p><strong>Sandbox patients only.</strong> Creating a QR code uploads an encrypted copy of your identity and your entire observation history (<span id="share-count"></span> records), including older and potentially sensitive results, to the vaxx.link demo service. The SMART Health Card Viewer opens the summary and can save a PDF. Anyone with the code or link can read it, even after you sign out.</p>
           <button type="button" id="create">Create QR code</button>
           <p id="feedback" role="status"></p>
           <div id="shared" hidden>
@@ -515,10 +515,13 @@
       for (const [index, title] of sections.entries()) {
         if (!grouped[index].length) continue;
         const code = index === 0 ? concept("8716-3", "Vital signs") :
-          index === 2 ? concept("30954-2", "Results") : { text: title };
+          index === 2 ? concept("30954-2", "Results") : {
+            text: title, coding: [{ system: "https://mlh253.github.io/Scan-Compare-Smart-App/sections",
+              code: index === 1 ? "body-measurements" : "other-health-information", display: title }]
+          };
         summarySections.push({ title, code, entry: grouped[index] });
       }
-      if (!summarySections.length) summarySections.push({ title: "Results",
+      if (!summarySections.length) summarySections.push({ title: "Results", code: concept("30954-2", "Results"),
         emptyReason: { coding: [{ system: "http://terminology.hl7.org/CodeSystem/list-empty-reason", code: "unavailable" }] }
       });
       const composition = {
@@ -583,7 +586,7 @@
         feedback.textContent = "Checking that the encrypted summary opens…";
         const verified = await retrieveSummary(payload, "Sandbox sender verification");
         if (verified.entry.length !== historyRows.length + 2) throw new Error("Incomplete summary");
-        const link = new URL("index.html?shared=1&viewer=3", location.href).href + "#shlink:/" +
+        const link = "https://viewer.tcpdev.org/shlink.html#shlink:/" +
           base64url(new TextEncoder().encode(JSON.stringify(payload)));
         const qr = qrcode(0, "M");
         qr.addData(link);
@@ -594,7 +597,7 @@
         document.getElementById("viewer").href = link;
         document.getElementById("shared").hidden = false;
         button.hidden = true;
-        feedback.textContent = "Scan with a phone camera or open the summary below.";
+        feedback.textContent = "Open the summary in the SMART Health Card Viewer and choose Save to PDF.";
       } catch (error) {
         feedback.textContent = error.publicMessage || "We couldn’t create a QR code. Check your connection and try again.";
         button.disabled = false;
@@ -687,6 +690,7 @@
       }
     }
 
+    // Keep previously issued private links readable without forwarding their keys to another site.
     // Decode the fragment locally and show the shared snapshot without starting OAuth.
     async function viewSharedRecord() {
       document.title = "Shared health summary";
