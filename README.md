@@ -1,93 +1,159 @@
 # CareCompare
 
-A static, patient-facing SMART on FHIR R4 sandbox app for preparing a visit. Use fictional information only.
+CareCompare helps patients prepare for a healthcare visit. They can compare lab results and vital signs over time, attach a question to a specific reading or trend, and choose what to share with a provider.
 
-**Start after deployment** at [https://mlh253.github.io/Scan-Compare-Smart-App/launch.html](https://mlh253.github.io/Scan-Compare-Smart-App/launch.html). GitHub Pages serves the deployed revision. Opening that URL during review will still show the previous version.
+[Launch CareCompare](https://mlh253.github.io/Scan-Compare-Smart-App/launch.html) · [View the GitHub repository](https://github.com/mlh253/Scan-Compare-Smart-App)
 
-## Standalone sandbox walkthrough
+**Use synthetic patients and fictional questions only.** This educational app runs on GitHub Pages and connects to the SMART Health IT R4 sandbox.
 
-1. Open the launch link in a regular browser tab with JavaScript, cookies and session storage available. Use HTTPS. No EHR launch parameter, separate SMART Launcher setup or secret is required.
-2. On the SMART Health IT patient sign-in screen choose a synthetic patient. For the comparison demo, try Adán Portillo if available. Complete the sandbox login and approve the requested access if prompted. Do not enter real credentials. Sandbox records and prompts can change.
-3. Wait for the return to `index.html`. Check the patient name, gender, birth date and age. Compare opens with the lipid group if available. A patient without observations has an empty state.
-4. Choose **Lab results**, a group, a test and up to three dates above the graph. The chart keeps the longer history and rings the selected readings. The table compares the selected dates. Click a point or **Ask** for one reading. For a comparison, choose **Ask about this trend**. Review the attached dates and values, or uncheck **Attach selected trend**. Save a priority question and a general question.
-5. Open **My questions** and follow **View trend** or **View result**. Changing the chart leaves a saved question unchanged. In **Visit summary**, selections start empty. **Select all** and **Clear all** apply to their labeled scope, including the entire summary, results only, each clinical category, each date or patient questions. Switch from **By test** to **By date** for newest-first selection without losing checks. Check just the priority question and try **Share words only**. Separately selected results are still included. To send only the words, clear all results first.
-6. **Preview provider view** shows only the selection. Print it, or confirm review and explicitly choose **Create QR code**. This uses a third-party demo host. Open the new code in a separate browser without a SMART session. Expect a read-only document with the patient's name, checked questions first, selected readings by date and limitations. Compare it with the preview. Sign out when finished.
+## Launch instructions
 
-## Credential 1 — Purpose and improvements
+| Item | What to use |
+|---|---|
+| First URL to open | https://mlh253.github.io/Scan-Compare-Smart-App/launch.html |
+| Sandbox | [SMART Health IT](https://launch.smarthealthit.org/), FHIR R4 |
+| Launch mode | Patient standalone, sandbox launch type 3 |
+| Settings to enter | None. The app includes the sandbox settings. No separate launcher setup or installation is needed. |
 
-CareCompare helps patients compare changes over time and remember what they want to ask. The original record already supported identity, observations, tabs and encrypted sharing. This revision adds a dated table, interactive trend, exact reading links, priorities, a review step and a smaller shareable document. It replaces automatic whole-history export. The four categories remain available. Use the group selector and **All readings in this group** for older or undated records. These are working features in this branch. Production hosting, clinical validation and EHR integration beyond reads remain future work.
+1. Open the launch URL in a browser with JavaScript and session storage enabled. **Starting patient sign-in…** appears briefly before the browser takes you to the sandbox.
+2. On **Patient Login**, choose a synthetic patient. Try **Adán Pulido** if available. Complete the simulated login and approve access if prompted. Do not enter real credentials.
+3. Confirm that CareCompare opens on **Compare** and displays the selected patient’s name and available demographics. The app displays available results after the search finishes. Available tests and dates vary by patient.
+4. Under **Lab results**, choose **Cholesterol and lipids**, then **LDL (direct)** if available. Choose two or three dates with results. If that test has too few readings, choose another test with measurements on multiple dates.
+5. Select **Ask about this trend**. Leave **Attach selected trend** checked, review the attached values, mark the question as a priority and save it. For example, “What might explain the change in my LDL between these visits?”
+6. In **My questions**, add a second, general question such as “When should I schedule my next visit?” Follow **View trend** to check that the first question still points to the readings you chose.
+7. Open **Visit summary**. Select only the priority question and choose **Include linked readings** if prompted. Leave the general question unchecked. Select **Preview provider view**.
+8. Check that the preview contains the patient’s name, the priority question and the selected readings. The second question should be absent. Follow [Requirement 6](#requirement-6-kill-the-clipboard) to test sharing before signing out.
 
-## Credential 2 — Actual FHIR requests and relationships
+**Troubleshooting.** If the app does not open, try the [hosting check](https://mlh253.github.io/Scan-Compare-Smart-App/health.html). This checks whether GitHub Pages serves the site. To restart authorization, open the launch URL in a fresh tab. If the patient’s name appears but results fail to load, sign out and try again. Save a printed copy of any fictional questions you want to keep first.
 
-- `client.patient.read()` reads `Patient/{authorized patient ID}`. A SMART patient context supplies the ID. The app checks that the returned Patient matches.
-- `searchResults` calls `client.request` for `Observation?patient={authorized patient ID}&_count=100` with `flat: true` and `pageLimit: 0`. This asks for every page, covering labs, vital signs and other observations the server permits. It follows paging links, checks the subject reference, skips cancelled and entered-in-error rows and deduplicates by resource ID. Missing IDs get local identities and cannot reliably be deduplicated across pages.
-- `readings` separates components within each Observation. Blood pressure panels 85354-9 and 55284-4 can supply systolic 8480-6 and diastolic 8462-4. Separate observations remain independent. The app never pairs measurements by date alone. Source ID and component index identify a reading during the session. Methods and units separate series. Direct LDL 18262-6 and calculated LDL 13457-7 are different rows.
-- The app requests no other clinical resource types. It writes nothing to the FHIR server. Composition, local Patient and Observation copies are assembled in memory for sharing. No fallback switches a failed request to a public patient.
+## Requirement 1. Working app and clear purpose
 
-## Credential 3 — SMART workflow and settings
+A patient may remember that a lab result changed but forget the dates, values or question they wanted to discuss. CareCompare keeps the question with the readings that prompted it.
 
-`launch.html` preserves the original `launchOptions` array. Its leading 3 chooses patient standalone. The app serializes the array to JSON, Base64 encodes it, strips padding and uses URL-safe characters. It places this segment between `https://launch.smarthealthit.org/v/r4/sim/` and `/fhir` for the issuer. The existing launcher can also supply an issuer. Use the standalone link above for this demo.
+The starter app displayed a patient record and supported sharing a summary. CareCompare adds side-by-side comparisons, interactive graphs, priority questions and a preview that lets the patient decide which information the provider receives. A patient can change the graph later without changing the readings attached to a saved question.
 
-| Setting | Value or role |
-| --- | --- |
-| Library | fhirclient 3.0.1 from jsDelivr |
-| Client ID | `my_web_app` identifies a public browser client. It cannot prove identity like a secret. Never embed a secret in static files. |
-| Redirect | `index.html` resolves to `https://mlh253.github.io/Scan-Compare-Smart-App/index.html` on Pages. The redirect used for exchange must match the authorization request and any registered URL exactly, including scheme, path and case. |
-| Requested scope | `launch/patient openid fhirUser patient/Patient.read patient/Observation.read` |
+## Requirement 2. FHIR data retrieval and use
 
-`FHIR.oauth2.authorize()` uses SMART discovery at the issuer to locate authorization and token endpoints. The library handles state and the authorization redirect. The sandbox returns an authorization code. In `loadRecord`, `FHIR.oauth2.ready()` handles the callback and token exchange, including the verifier when PKCE is negotiated. The library uses the access token for authorized requests. Patient context comes from the SMART response. The app does not derive the patient from the user's name or the URL.
+CareCompare reads two types of records from the SMART Health IT R4 sandbox. Both requests use the patient ID returned during authorization.
 
-`launch/patient` asks for patient context. `openid` requests OpenID Connect identity and `fhirUser` requests the signed-in user's FHIR identity claim. `patient/Patient.read` requests patient demographics and `patient/Observation.read` requests patient observations. These are requests. Actual grants and server policy determine what succeeds. A working login does not guarantee observation access. See [SMART App Launch](https://hl7.org/fhir/smart-app-launch/).
+| FHIR resource | Request | How CareCompare uses it |
+|---|---|---|
+| Patient | `GET Patient/{id}` | `client.patient.read()` retrieves the selected patient’s name, gender and birth date. CareCompare calculates age from the birth date. |
+| Observation | `GET Observation?patient={id}&_count=100` | `searchResults()` requests the patient’s observations in pages of up to 100. The client follows the remaining pages and combines the results. |
 
-## Credential 4 — Missing information and limitations
+The app checks that the Patient ID matches the authorized patient and that each Observation’s `subject.reference` points to that patient. It skips repeated resource IDs and results marked canceled or entered in error.
 
-The date columns use the calendar day in the source timestamp. Time and offset are retained where supplied. An issued date is labeled when used as a fallback. Periods use the start when available. Complex schedules without an unambiguous event may lack a plotted date. Partial dates and undated results remain available. Repeated results have separate labels. A dash means no reading in that column. Missing numbers never become zeros. Preliminary and other non-final statuses appear beside results.
+For example, `classify()` uses LOINC codes to distinguish directly measured LDL (`18262-6`) from calculated LDL (`13457-7`). The app keeps them in separate comparisons. For a blood pressure panel, `readings()` looks inside `component` for the systolic and diastolic readings. The graph and table use the recorded dates, values and units.
 
-Only numeric quantities with units and usable dates are plotted. Comparators and text stay in the table. The chart uses elapsed time, leaves gaps and labels closely spaced readings separately. Long decimal quantities may be rounded on screen. The shared structured data keeps the original numeric values at JavaScript number precision. No unit conversion or guessed ranges are used. A range belongs to its source result. Clinical categories are inferred from codes and category metadata. They cannot establish report membership. Unknown tests can appear under other observations. Different methods that the source does not identify cannot be distinguished.
+The app groups related tests for browsing. A group does not establish that all the tests came from the same lab order. CareCompare does not write questions or results back to the FHIR server.
 
-The educational notes draw on MedlinePlus [cholesterol](https://medlineplus.gov/cholesterollevelswhatyouneedtoknow.html), [blood pressure](https://medlineplus.gov/lab-tests/measuring-blood-pressure/), [vital signs](https://medlineplus.gov/vitalsigns.html), [weight](https://medlineplus.gov/bodyweight.html), [A1C](https://medlineplus.gov/lab-tests/hemoglobin-a1c-hba1c-test/), [blood counts](https://medlineplus.gov/lab-tests/complete-blood-count-cbc/) and [metabolic tests](https://medlineplus.gov/lab-tests/comprehensive-metabolic-panel-cmp/). They provide background, without diagnosis or treatment advice.
+### Follow one result from the server to the graph
 
-## Credential 5 — Synthetic data and secret protection
+In [loadRecord()](https://github.com/mlh253/Scan-Compare-Smart-App/blob/main/index.html#L1515-L1540), the app waits for SMART authorization before reading the patient record. These are the key calls, in order, with error checks omitted here.
 
-Use only fictional test data and questions. Drafts and selections live in memory for the current patient and tab. Reloading, leaving, switching patients or signing out clears them. Sign-out clears local session storage and may leave the sandbox's own sign-in session active. Never record the address bar during authorization, browser storage, developer network panels, QR images or live links. Treat a printed or saved summary as sensitive.
+```javascript
+client = await FHIR.oauth2.ready();
+const person = await client.patient.read();
+await searchResults(client);
+```
 
-Only the formatted patient name is selected as identity. No original resource IDs, contacts, birth date, gender, age, narrative notes, credentials or unselected components are copied. Selected clinical fields can include test codes, categories, statuses, methods, timestamps, values, units and provided reference ranges. Questions may mention results even when the clinical link is omitted. Review the words too.
+[searchResults()](https://github.com/mlh253/Scan-Compare-Smart-App/blob/main/index.html#L426-L444) uses the ID from that same authorized session. Selecting a different patient at sign-in changes the search automatically.
 
-## Credential 6 — Kill the Clipboard sharing
+```javascript
+const id = client.patient.id;
+const query = new URLSearchParams({ patient:id, _count:100 });
+const rows = await client.request("Observation?" + query, { flat:true, pageLimit:0 });
+```
 
-Existing readings become a visit document without retyping measurement values. The patient can include a specific reading, keep just the question text or leave the question out. The recipient needs no patient sign-in and gets no editing, full-record access or EHR writeback. For a PDF use **Print summary** and choose the browser's Save as PDF option. Disable browser-generated headers and footers to keep URLs out of printouts.
+The server returns a FHIR Bundle, a collection of search results. `_count=100` requests up to 100 results per page. `pageLimit:0` tells the library to follow all available pages, and `flat:true` returns the resources as one list.
 
-`summaryDocument` creates a local R4 document Bundle. The first entry is a patient-authored Composition with a new UUID and a subject pointing to a name-only Patient. Checked results use fresh local references. Each selected component gets a partial panel with only that component. Each checked question has its own Composition section with the patient as author, escaped XHTML narrative and a title indicating patient priority. Single-result questions use section focus. Trend questions use section entries pointing to their selected readings. Words-only questions have neither. This is an app convention, not a standardized urgency flag. No IPS certification or profile validation is claimed.
+To trace an LDL result, follow these fields in an Observation.
 
-`review` creates one snapshot. `showReport` renders it for preview, print and recipients. `createLink` requires review confirmation. Web Crypto encrypts the snapshot locally as a compact direct-key AES-256-GCM JWE. Only explicit creation reserves a manifest and uploads ciphertext to the [demo host](https://api.vaxx.link/). The upload management token stays separate. The encryption key travels in the SMART Health Link fragment and is never posted to the hosting API. Local QR generation follows a download and decryption check. See the [SMART Health Links specification](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html).
+| Field | What it tells CareCompare |
+|---|---|
+| `subject.reference` | Does the reading belong to the patient who signed in? |
+| `code.coding` | Which test was performed? For example, LOINC `18262-6` identifies direct LDL. |
+| `valueQuantity.value` and `valueQuantity.unit` | What was the result and how was it measured? |
+| `effectiveDateTime` | When was it measured, if this field is available? |
 
-CareCompare's read-only view renders question priorities and links. Preview and provider charts use only the reviewed document and require at least two comparable, dated numeric measurements per series. Each shared trend question displays its own linked graph when possible. A longer selected series can still appear in the results section. Identical graphs are skipped there. Lists over three items have Show more controls. Collapsing does not change the selection or shorten the printed report. The comparison tables keep original quantities and split longer histories into blocks of up to three dates. Only the chart labels are shortened for quantity readings. The original SMART Health Card Viewer remains an optional PDF link. Its scripts can access the fragment if opened. The viewer displayed priority text and a selected result in a simulated test. Other viewers may ignore narrative, priority, links or partial panels. Use CareCompare print for the reviewed layout. Previously issued links may include older, broader snapshots.
+[readings()](https://github.com/mlh253/Scan-Compare-Smart-App/blob/main/index.html#L386-L408) prepares each reading. [comparison()](https://github.com/mlh253/Scan-Compare-Smart-App/blob/main/index.html#L532) displays the selected dates side by side, and [trend()](https://github.com/mlh253/Scan-Compare-Smart-App/blob/main/index.html#L596) plots comparable measurements over time.
 
-Anyone holding the code or link may read the document. The app checks supplied expiry and availability. It does not promise an expiration, deletion or revocation. A selection change clears the displayed code only. The host can fail, remove files or retain encrypted copies. This workflow does not verify the recipient, the clinical source or a digital signature. It is for a sandbox demonstration only.
+## Requirement 3. SMART workflow and settings
 
-## Seven-minute OBS outline
+CareCompare uses the SMART JavaScript client, **fhirclient 3.0.1**, to handle sign-in and authorized requests. The two files to follow are [launch.html](https://github.com/mlh253/Scan-Compare-Smart-App/blob/main/launch.html) and [index.html](https://github.com/mlh253/Scan-Compare-Smart-App/blob/main/index.html).
 
-| Time | On screen | Code to explain |
-| --- | --- | --- |
-| 0–1 min | Purpose, synthetic-only notice and sign-in with capture paused for authorization | `launch.html` and `loadRecord` |
-| 1–3 min | Compare two lab tests, change dates, inspect a gap, switch to vital signs | `searchResults`, `classify`, `trend`, `comparison` |
-| 3–4 min | Create two questions and prioritize the direct LDL question | `editQuestion`, `questionCard` |
-| 4–5 min | Leave the general question unchecked and resolve the linked reading | `prepare`, `summaryDocument` |
-| 5–6 min | Review and print. Pause recording before creating or scanning a code. | `review`, `encryptSummary`, `createLink` |
-| 6–7 min | Show only the synthetic provider page content and limitations, then sign out | `retrieveSummary`, `viewSharedRecord`, `resetRecord` |
+| Component | How it works in CareCompare |
+|---|---|
+| Launch type | The patient opens the app directly. The first value in `launchOptions`, 3, selects patient standalone mode. The patient chooses a record during sandbox sign-in. |
+| FHIR server base URL (`iss`) | `launch.html` builds `sandboxIss` as `https://launch.smarthealthit.org/v/r4/sim/{encoded launch options}/fhir`. The library uses this address to discover where to send the browser for approval and where to exchange the code for a token. |
+| Client ID | `my_web_app` identifies this public browser app. Anyone can see the ID. It cannot grant access to a patient record. |
+| Scopes | The app requests the five permissions explained below. The server decides which permissions to grant. |
+| Redirect URI | The relative address `index.html` resolves to `https://mlh253.github.io/Scan-Compare-Smart-App/index.html`. It tells the server where to return the browser. The address must match the one accepted for this client and used in the code exchange. |
+| Start authorization | `FHIR.oauth2.authorize()` in `launch.html` starts sign-in with the server address, client ID, requested scopes and redirect URI. |
+| Complete authorization | `loadRecord()` in `index.html` calls `FHIR.oauth2.ready()`. On return, the library checks that the response belongs to the sign-in it started and exchanges the short-lived authorization code for an access token. |
 
-## Review and testing
+### What each scope requests
 
-The trend update changes `index.html`, `carecompare.test.cjs` and this README. The existing `launch.html` and authorization settings are unchanged. No runtime build or backend is needed. The test script is not loaded by the app.
+| Scope | Purpose |
+|---|---|
+| `launch/patient` | Ask the sandbox to identify the patient selected during sign-in. |
+| `openid` | Request an ID token identifying the signed-in user. |
+| `fhirUser` | Ask for a reference to the signed-in user’s FHIR record. |
+| `patient/Patient.read` | Read the selected patient’s demographics. |
+| `patient/Observation.read` | Search and read the selected patient’s observations. |
 
-With Node, Playwright, Chromium and Poppler's `pdftotext` available, run `node carecompare.test.cjs` from the root. Set `CHROMIUM` to a local executable if needed. The test can use `CDN_DIR` containing the pinned library files named `fhir.js` and `qr.js`. Set `JSQR` to an installed jsQR browser bundle for independent QR decoding. Do not put those dependencies in the site.
+### From sign-in to the first authorized request
 
-- Automated checks passed in Chromium with synthetic fixtures, a simulated authorization context and mocked FHIR and sharing endpoints. Coverage includes pagination, duplicates, excluded statuses and subjects, zero, date conflicts, missing data, units, keyboard, 320px width, question edits, selection, print text, component isolation, a fresh recipient, invalid and expired links, host failure and sign-out. The QR image was decoded locally.
-- Separate development checks exercised the real client library against simulated discovery, authorization and token endpoints. A sandbox read with simulated authorization returned 96 observations and 106 component-level readings for one test patient. These counts can change.
-- Still manual: complete interactive SMART sign-in, check the actual host with a new synthetic share, scan on a physical phone, exercise assistive technology and inspect the print layout across browsers. No formal accessibility or FHIR conformance audit has been performed.
+[Launch settings and authorization call excerpt](https://github.com/mlh253/Scan-Compare-Smart-App/blob/main/launch.html#L21-L43)
 
-## Troubleshooting and deployment
+```javascript
+FHIR.oauth2.authorize({
+  clientId: "my_web_app",
+  scope: "launch/patient openid fhirUser patient/Patient.read patient/Observation.read",
+  redirectUri: "index.html",
+  iss: sandboxIss
+});
+```
 
-If the wrong version appears, check the deployed commit and reload before starting a new session. [Health check](https://mlh253.github.io/Scan-Compare-Smart-App/health.html) tests static hosting only. For a failed launch, verify the issuer, redirect, allowed CDN and session storage, then start again at the launch URL. For a failed search, check grants and patient context. Empty results may be normal. For a failed share, check HTTPS, demo service availability and the complete link. Request a fresh code or print the reviewed selection. Do not paste links or tokens into issues.
+1. **Discover the server settings.** The library uses `iss` to find the sandbox’s authorization and token endpoints. The app redirects the browser to the sandbox for patient selection and approval.
+2. **Return to CareCompare.** After approval, the sandbox redirects the browser to `index.html` with a temporary authorization code and a value called `state`. The library checks `state` to match the response to the original sign-in.
+3. **Exchange the code.** [FHIR.oauth2.ready()](https://github.com/mlh253/Scan-Compare-Smart-App/blob/main/index.html#L1515-L1524) handles the return. The library exchanges the code at the token endpoint and prepares an authorized client. A client secret would be a private credential for the application. CareCompare runs in the browser as a public client and uses no client secret.
+4. **Request the record.** The access token authorizes the requests within the granted permissions. The patient ID returned in the SMART response tells the app whose record to request. The library sends the token with the Patient and Observation requests described in Requirement 2.
 
-This branch is for review only. After explicit approval, merge the reviewed PR, confirm Pages uses `main` and `/(root)`, retain `.nojekyll`, wait for deployment and repeat the walkthrough. No deployment is part of this review.
+If the server grants demographic access but denies observation access, the patient’s identity can still appear alongside a results error.
+
+## Requirement 4. Accurate and understandable information
+
+- The table compares up to three selected dates. The patient’s graph can show a longer history, with the selected readings highlighted. Repeated readings on the same day remain separate.
+- The app uses the recorded measurement date when available. If it uses the date the result was issued, it labels that date. It identifies preliminary results and values rounded for display.
+- Only dated numeric measurements with usable units can be plotted. Text results and values such as “less than 5” remain in the table. Missing readings leave gaps.
+- **Not recorded** means a value is unavailable. An empty search and a failed request have different messages. Neither establishes that a result was normal or that a test was never performed.
+- CareCompare displays reference ranges when the source provides them. It does not supply its own thresholds, diagnose a condition or recommend treatment.
+
+## Requirement 5. Responsible development
+
+Use fictional information throughout the app, including free-text questions. Questions and selections stay in the current page’s memory. Reloading, leaving the page or signing out can clear them.
+
+The browser app uses a public client ID and has no embedded client secret. Keep passwords, authorization codes, access tokens, sharing keys and working links out of GitHub and submission materials. When recording, hide the address bar, developer storage, network details and scannable codes. Show the relevant source code and the synthetic results instead.
+
+This demonstration depends on the sandbox and a third-party sharing service. It does not connect to a production EHR, verify a recipient’s professional identity or import results into a provider’s chart.
+
+## Requirement 6. Kill the Clipboard
+
+Patients can share selected results with their questions without copying values onto an intake form or recalling dates from memory. The provider can see which results prompted the question.
+
+### Test the recipient view
+
+1. In **Visit summary**, review the selected readings and questions. If you choose **Share words only**, the app removes the question’s links to readings. Separately selected results still appear. Clear those results too if you want to share only the question. Check the wording for any values you typed yourself.
+2. Select **Preview provider view**. The patient’s name is included. Birth date, age, gender and the original record ID are excluded from the identity section.
+3. To test electronic sharing, check **I reviewed this selection and want to share it.** Select **Create QR code**. This sends an encrypted copy to a third-party demo service. Printing the preview does not require that upload.
+4. Scan the code with a second device without an active SMART session. The recipient should see a read-only summary with the selected questions, priorities and results. A graph appears when the shared data includes at least two comparable dated numeric readings. Check that the unselected general question is absent.
+5. Compare the recipient screen with the preview, then sign out of the patient app. If the sharing service is unavailable, use print for a copy and retry the live sharing test before demonstrating it.
+
+### How sharing works
+
+`summaryDocument()` builds a FHIR document Bundle in the browser. It contains a Composition that organizes the patient’s questions, a name-only Patient and copies of the selected readings. The questions are labeled as the patient’s own words. `showReport()` uses the same document for preview, printing and the recipient view.
+
+After confirmation, `createLink()` encrypts the document in the browser and uploads the encrypted copy to the [SMART Health Link demo host](https://api.vaxx.link/). The key travels in the part of the link after the # symbol, which the browser does not send to the demo host. The QR code carries the link. The recipient’s browser uses the key to open the summary without the patient’s SMART access token.
+
+**Anyone who has the QR code or link may be able to read the summary.** Changing a selection or signing out does not revoke previously shared copies. Other viewers may display questions or graphs differently. Automatic EHR import and guaranteed revocation are outside the current app’s capabilities.
