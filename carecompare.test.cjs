@@ -128,7 +128,17 @@ async function checkTrends(browser) {
   assert.equal(all[1],1);
   await click("Preview provider view →");
   assert(await p.evaluate(()=>[...document.querySelectorAll("#report table")].every(t => t.rows[0].cells.length <= 4)));
-  assert.equal(await p.locator('#report .graph[aria-label^="LDL (direct) · mg/dL"] .dot').count(),5);
+  assert.equal(await p.locator("#report .dark .graph .dot").count(),2);
+  assert.equal(await p.locator('#report > .card:not(.dark) .graph[aria-label^="LDL (direct) · mg/dL"] .dot').count(),5);
+  const older = p.locator("#report .reading").filter({hasText:"427.12"}).first();
+  assert(!await older.isVisible());
+  const moreDates = p.locator("#report").getByRole("button",{name:/Show more dates/}).first();
+  await moreDates.click();
+  assert(await older.isVisible());
+  await click("Show fewer dates");
+  assert(!await older.isVisible());
+  const printed = execFileSync("pdftotext",["-","-"],{input:await p.pdf({format:"A4"})}).toString();
+  assert(printed.includes("427.12") && !printed.includes("Show more"));
   await click("← Edit selection");
   await bulk("All results","Clear all");
   assert.deepEqual(await counts(),[0,1]);
@@ -138,6 +148,11 @@ async function checkTrends(browser) {
   await bulk("Patient questions","Clear all");
   assert.deepEqual(await counts(),[all[0]-4,0]);
   await click("By date");
+  assert.deepEqual(await counts(),[all[0]-4,0]);
+  assert.equal(await p.locator("legend:visible").count(),3);
+  await p.getByRole("button",{name:/Show more dates/}).first().click();
+  assert(await p.locator("legend:visible").count()>3);
+  await click("Show fewer dates");
   assert.deepEqual(await counts(),[all[0]-4,0]);
   const newest = await p.locator("legend").first().innerText();
   assert.equal(newest,"May 5, 2024");
@@ -159,6 +174,8 @@ async function checkTrends(browser) {
   await click("Preview provider view →");
   assert.deepEqual(await counts(),[2,1]);
   assert.equal(await p.locator("#report .dot").count(),2);
+  assert.equal(await p.locator("#report .dark .graph .dot").count(),2);
+  assert.equal(await p.locator("#report .dark > .stack:not(.question-graph) > small").count(),0);
   assert.equal(await p.locator("#report .reading").count(),2);
   assert.equal(await p.locator("#report .dot[role=button]").count(),0);
   const serialized = await p.evaluate(()=>JSON.stringify(reviewed));
@@ -168,7 +185,7 @@ async function checkTrends(browser) {
   await p.waitForSelector("#viewer");
   const recipient = await open(browser,true,390);
   await recipient.goto(await p.getAttribute("#viewer","href"));
-  await recipient.waitForSelector("#report .graph");
+  await recipient.waitForSelector("#report .dark .question-graph .graph");
   assert.equal(await recipient.innerText("#report"),await p.innerText("#report"));
   assert.equal(await recipient.locator(".dot").count(),2);
   assert.equal(await recipient.locator("#report button").count(),0);
@@ -200,6 +217,8 @@ async function checkTrends(browser) {
     assert.equal(await p.locator(".selected").getByText(/Reading 2/).count(),1);
     await p.locator("tbody tr").filter({hasText:"HDL"}).locator("th button").first().click();
     assert.equal(await p.locator(".graph line").count(),0);
+    assert.equal(await p.locator("tbody tr:visible").count(),3);
+    await go("Show more results (3)");
     await p.locator("tbody tr").filter({hasText:"81.34567"}).locator("th button").click();
     await p.locator(".dot").nth(2).press("Enter");
     await p.waitForSelector("dialog[open]");
@@ -314,6 +333,7 @@ async function checkTrends(browser) {
     assert((await p.innerText("body")).includes("Systolic"));
     await nav(2);
     await p.locator("label").filter({hasText:"Discuss"}).locator("input").uncheck();
+    await p.getByRole("button",{name:/Show more results/}).first().click();
     await p.locator("fieldset label").filter({hasText:"LDL (direct) · mg/dL"}).first().locator("input").uncheck();
     await p.locator("label").filter({hasText:"Systolic blood pressure · panel"}).locator("input").check();
     await p.locator("label").filter({hasText:"121 mmHg"}).locator("input").check();
