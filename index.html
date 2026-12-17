@@ -29,23 +29,19 @@
     #identity div:first-child { width: 100%; font-size: 1.5rem; }
     #identity dt { color: #c9eeea; font-size: .95rem; }
     dd { font-weight: 600; }
-    #results { padding-block: 0; }
-    #results div { display: grid; grid-template-columns: 1fr 1fr 9rem; gap: .5rem; align-items: baseline; padding: 1.2rem 0; }
-    #results div + div { border-top: 1px solid #d4e0e4; }
-    #results dd { font-variant-numeric: tabular-nums; text-align: right; }
-    #results .date { color: #485e70; font-size: .95rem; font-weight: 400; }
-    @media (max-width: 39rem) {
-      #results div { grid-template-columns: 1fr 1fr; gap: .25rem; }
-      .date { grid-column: 1 / -1; }
-      .date:empty { display: none; }
-    }
+
     .measurements { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap: .9rem; align-items: start; }
     .measurement { padding: 1rem 1.2rem; box-shadow: 0 3px 8px #12384308; }
     .measurement h4 { margin: 0 0 .35rem; font-size: 1.05rem; }
     .reading { font-weight: 650; font-size: 1.25rem; margin: .3rem 0; font-variant-numeric: tabular-nums; }
     .change { color: #41586b; font-size: .9rem; margin-bottom: .5rem; }
-    .jump { gap: .5rem; }
-    .jump a { border-radius: .7rem; background: #dfefed; padding: .65rem .8rem; font-size: .94rem; }
+    #message, #history { margin-top: 1.5rem; }
+    .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; margin-bottom: 1rem; }
+    .tabs button { margin: 0; background: #e0eeed; color: #16484b; font-size: .96rem; padding: .75rem .4rem; }
+    .tabs [aria-selected="true"] { background: #104e54; color: white; text-decoration: underline; text-underline-offset: .25em; }
+    .tabs button:focus-visible { outline: 3px solid #0059ad; outline-offset: 2px; }
+    @media (max-width: 42rem) { .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
     #history h3 { font-size: 1rem; color: #395465; margin: 1.3rem 0 .6rem; }
     #history section { scroll-margin-top: 1rem; }
     .measurement details { border-top: 1px solid #d4e0e4; margin-bottom: -.65rem; }
@@ -74,18 +70,9 @@
         <div><dt>Birth date</dt><dd id="birth"></dd></div>
         <div><dt>Age</dt><dd id="age"></dd></div>
       </dl>
-      <section aria-labelledby="recent">
-        <h2 id="recent">Recent results</h2>
-        <p role="status" id="message">Loading recent results…</p>
-        <dl class="card" id="results" hidden>
-          <div id="height"><dt>Height</dt></div>
-          <div id="pressure"><dt>Blood pressure</dt></div>
-          <div id="hdl"><dt>HDL</dt></div>
-          <div id="ldl"><dt>LDL</dt></div>
-        </dl>
-      </section>
-      <section id="history" hidden aria-labelledby="history-title">
-        <h2 id="history-title">All results</h2>
+      <p role="status" id="message">Loading results…</p>
+      <section id="history" hidden aria-label="Results">
+
       </section>
       <section id="sharing" hidden aria-labelledby="share-title">
         <h2 id="share-title">SMART Health Link</h2>
@@ -319,7 +306,34 @@
       return card;
     }
 
-    // Group the sorted observations into cards while retaining every original row for sharing.
+    // Show only the selected tab's panel without changing the observations shared by QR.
+    function selectTab(selected) {
+      for (const tab of selected.parentElement.children) {
+        const active = tab === selected;
+        tab.setAttribute("aria-selected", String(active));
+        tab.tabIndex = active ? 0 : -1;
+        document.getElementById(tab.getAttribute("aria-controls")).hidden = !active;
+      }
+    }
+
+    // Read the clicked tab and display its category.
+    function openCategory(event) {
+      selectTab(event.currentTarget);
+    }
+
+    // Move keyboard focus and selection together using arrows, Home or End.
+    function navigateTabs(event) {
+      const tabs = [...event.currentTarget.children];
+      const index = tabs.indexOf(event.target);
+      const target = { ArrowRight: (index + 1) % tabs.length,
+        ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      selectTab(tabs[target]);
+      tabs[target].focus();
+    }
+
+    // Group all readings into category panels and start on Vital signs.
     function showHistory() {
       const grouped = new Map();
       for (const item of historyRows) {
@@ -330,13 +344,17 @@
       // Keep familiar clinical ordering regardless of which test was performed last.
       const ordered = [...grouped.values()].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
       const container = document.getElementById("history");
-      const links = element("nav", "", "jump");
-      links.setAttribute("aria-label", "Result categories");
-      container.append(links);
+      const tabs = element("div", "", "tabs");
+      tabs.setAttribute("role", "tablist");
+      tabs.setAttribute("aria-label", "Result categories");
+      tabs.addEventListener("keydown", navigateTabs);
+      container.append(tabs);
+
       for (const [index, title] of sections.entries()) {
         const section = element("section", "");
         section.id = "category-" + index;
-        section.append(element("h2", title));
+        section.setAttribute("role", "tabpanel");
+        section.tabIndex = 0;
         let grid, previousGroup;
         for (const test of ordered) {
           if (test.section !== index) continue;
@@ -348,12 +366,19 @@
           }
           grid.append(measurementCard(test));
         }
-        if (!grid) continue;
-        const link = element("a", title);
-        link.href = "#" + section.id;
-        links.append(link);
+        if (!grid) section.append(element("p", "No results recorded in this category.", "card"));
+        const tab = element("button", title);
+        tab.type = "button";
+        tab.id = "tab-" + index;
+        tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-controls", section.id);
+        section.setAttribute("aria-labelledby", tab.id);
+        tab.addEventListener("click", openCategory);
+        tabs.append(tab);
+
         container.append(section);
       }
+      selectTab(tabs.firstElementChild);
       container.hidden = !historyRows.length;
       document.getElementById("share-count").textContent = historyRows.length;
     }
@@ -370,76 +395,35 @@
       return fields;
     }
 
-    // Search all Observation pages for client.patient.id. Keep the newest reading per
-    // code by effectiveDateTime or issued, so an older page cannot hide a recent result.
+    // Request every page of observations for the authorized patient for all four tabs.
+
     async function searchResults(client) {
       const id = client.patient.id;
       const query = new URLSearchParams({
         patient: id, _count: 100
       });
       const rows = await client.request("Observation?" + query, { flat: true, pageLimit: 0 });
-      const latest = new Map();
+
       for (const row of rows) {
         if (row.resourceType !== "Observation" || row.status === "entered-in-error") continue;
         const ref = row.subject?.reference;
         if (!ref || !("/" + ref.split("/_history/")[0]).endsWith("/Patient/" + id)) continue;
-        const code = resultCode(row);
+
         const date = row.effectiveDateTime || row.effectivePeriod?.start || row.effectiveInstant || row.issued;
         const time = Date.parse(date);
         const stamp = Number.isFinite(time) ? time : -Infinity;
         historyRows.push({ row, date, stamp });
-        if (!code) continue;
-        if (!latest.has(code) || stamp > latest.get(code).stamp) {
-          latest.set(code, { row, date, stamp, code });
-        }
+
       }
       // Sort by the recorded date and leave undated rows at the end.
       historyRows.sort((a, b) => b.stamp - a.stamp);
-      return latest;
+
     }
 
     // Read valueQuantity.unit or its coded equivalent for the label beside the number.
     function unit(quantity) {
       const label = quantity?.unit || quantity?.code || "";
       return label === "mm[Hg]" ? "mmHg" : label;
-    }
-
-    // Display a local quantity and date. Missing values get a text label, including
-    // when a newer reading has no value. A numeric zero is still a result.
-    function showRow(id, quantity, date) {
-      const value = document.createElement("dd");
-      value.textContent = quantity?.value == null ? missing :
-        ((quantity.comparator || "") + displayNumber(quantity.value) + " " + unit(quantity)).trim();
-      const when = document.createElement("dd");
-      when.className = "date";
-      when.textContent = formatDate(date);
-      document.getElementById(id).append(value, when);
-    }
-
-    // Read the panel's component quantities first. Separate readings must share
-    // a measurement time and compatible units to appear as one systolic/diastolic pair.
-    function showPressure(latest) {
-      const panel = latest.get(codes.panel) || latest.get(codes.alternatePanel);
-      let date = panel?.date;
-      let top, bottom;
-      for (const part of panel?.row.component || []) {
-        if (resultCode(part) === codes.systolic) top = part.valueQuantity;
-        if (resultCode(part) === codes.diastolic) bottom = part.valueQuantity;
-      }
-      if (top?.value == null || bottom?.value == null) {
-        const high = latest.get(codes.systolic);
-        const low = latest.get(codes.diastolic);
-        if (high && low && high.stamp === low.stamp) {
-          top = high.row.valueQuantity;
-          bottom = low.row.valueQuantity;
-          date = high.date;
-        }
-      }
-      const compatible = !unit(top) || !unit(bottom) || unit(top) === unit(bottom);
-      const pair = compatible && top?.value != null && bottom?.value != null
-        ? { value: displayNumber(top.value) + "/" + displayNumber(bottom.value), unit: unit(top) || unit(bottom) }
-        : null;
-      showRow("pressure", pair, date);
     }
 
     // Resume SMART sign-in and request Patient first. Show name, gender, birthDate
@@ -469,27 +453,18 @@
       }
 
       try {
-        const latest = await searchResults(client);
+        await searchResults(client);
         showHistory();
         document.getElementById("sharing").hidden = false;
         if (!historyRows.length) {
           message.textContent = "This sandbox patient has no matching observations.";
           return;
         }
-        for (const id of ["height", "hdl", "ldl"]) {
-          let result = latest.get(codes[id]);
-          // Compare direct and calculated LDL by date, keeping the source LOINC for sharing.
-          if (id === "ldl") {
-            const direct = latest.get(codes.directLdl);
-            if (direct && (!result || direct.stamp > result.stamp)) result = direct;
-          }
-          showRow(id, result?.row.valueQuantity, result?.date);
-        }
-        showPressure(latest);
+
         message.hidden = true;
-        document.getElementById("results").hidden = false;
+
       } catch {
-        message.textContent = "We couldn’t load your recent results. Please try signing in again.";
+        message.textContent = "We couldn’t load your results. Please try signing in again.";
       }
     }
 
